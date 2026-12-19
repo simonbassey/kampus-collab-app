@@ -134,8 +134,8 @@ class AuthController extends GetxController {
       errorMessage.value = '';
 
       // Validate OTP
-      if (otpCode.trim().isEmpty) {
-        errorMessage.value = 'Please enter the verification code';
+      if (!RegExp(r'^\d{6}$').hasMatch(otpCode.trim())) {
+        errorMessage.value = 'Enter the 6-digit verification code';
         return false;
       }
 

@@ -4,6 +4,28 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../constants/api.dart';
 
 class AuthService {
+  String _httpErrorMessage(http.Response response, {required String fallback}) {
+    var message = response.body.trim();
+    try {
+      final decoded = jsonDecode(message);
+      if (decoded is Map<String, dynamic>) {
+        message =
+            (decoded['message'] ??
+                    decoded['detail'] ??
+                    decoded['title'] ??
+                    decoded['error'] ??
+                    message)
+                .toString();
+        if (decoded['errors'] != null)
+          message = '$message (${decoded['errors']})';
+      }
+    } catch (_) {
+      // Keep plain-text server messages as-is.
+    }
+    if (message.isEmpty) message = fallback;
+    return 'HTTP ${response.statusCode}: $message';
+  }
+
   /// The API has returned auth payloads both at the root and under `data`.
   /// Accept the common token names from either shape and reject empty values.
   String? _extractAuthToken(dynamic responseData) {
@@ -356,29 +378,12 @@ class AuthService {
           };
         }
       } else {
-        try {
-          if (response.body.isEmpty) {
-            return {
-              'success': false,
-              'message': 'Failed to complete account creation - Empty response',
-            };
-          }
-          final responseData = jsonDecode(response.body);
-          return {
-            'success': false,
-            'message':
-                responseData['message'] ??
-                'Failed to complete account creation',
-            'errors': responseData['errors'],
-          };
-        } catch (e) {
-          print('Error parsing error response: $e');
-          return {
-            'success': false,
-            'message':
-                'Failed to complete account creation - Invalid response format',
-          };
-        }
+        final message = _httpErrorMessage(
+          response,
+          fallback: 'Failed to complete account creation',
+        );
+        print('Complete signup failed: $message; body=${response.body}');
+        return {'success': false, 'message': message};
       }
     } catch (e) {
       return {
@@ -398,20 +403,20 @@ class AuthService {
         headers: {'Content-Type': 'application/json'},
       );
 
-      final responseData = jsonDecode(response.body);
-
       if (response.statusCode == 200) {
+        final responseData = jsonDecode(response.body);
         return {
           'success': true,
           'message': 'OTP resent successfully',
           'data': responseData['data'],
         };
       } else {
-        return {
-          'success': false,
-          'message': responseData['message'] ?? 'Failed to resend OTP',
-          'errors': responseData['errors'],
-        };
+        final message = _httpErrorMessage(
+          response,
+          fallback: 'Failed to resend OTP',
+        );
+        print('Resend OTP failed: $message; body=${response.body}');
+        return {'success': false, 'message': message};
       }
     } catch (e) {
       return {
@@ -430,20 +435,20 @@ class AuthService {
         body: jsonEncode({'email': email, 'otpCode': otpCode}),
       );
 
-      final responseData = jsonDecode(response.body);
-
       if (response.statusCode == 200) {
+        final responseData = jsonDecode(response.body);
         return {
           'success': true,
           'message': 'OTP verified successfully',
           'data': responseData['data'],
         };
       } else {
-        return {
-          'success': false,
-          'message': responseData['message'] ?? 'Failed to verify OTP',
-          'errors': responseData['errors'],
-        };
+        final message = _httpErrorMessage(
+          response,
+          fallback: 'Failed to verify OTP',
+        );
+        print('Verify OTP failed: $message; body=${response.body}');
+        return {'success': false, 'message': message};
       }
     } catch (e) {
       return {

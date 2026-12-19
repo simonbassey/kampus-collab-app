@@ -2,9 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'dart:async';
 import '../../../controllers/auth_controller.dart';
-import '../../../utils/error_message_helper.dart';
 
 class CreateAccountOtpScreen extends StatefulWidget {
   const CreateAccountOtpScreen({super.key});
@@ -15,22 +13,20 @@ class CreateAccountOtpScreen extends StatefulWidget {
 
 class _CreateAccountOtpScreenState extends State<CreateAccountOtpScreen> {
   final AuthController _authController = Get.find<AuthController>();
-  final List<TextEditingController> _otpControllers = List.generate(
-    5,
-    (_) => TextEditingController(),
-  );
-  final List<FocusNode> _focusNodes = List.generate(5, (_) => FocusNode());
+  final TextEditingController _otpController = TextEditingController();
+  final FocusNode _otpFocusNode = FocusNode();
 
   String? _email;
-  int _resendSeconds = 30;
-  Timer? _timer;
   bool _isOtpValid = true;
   bool _isOtpCorrect = false;
+  bool _isVerifying = false;
 
   @override
   void initState() {
     super.initState();
-    _startResendTimer();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _otpFocusNode.requestFocus();
+    });
 
     // Get email from arguments if available
     if (Get.arguments != null && Get.arguments['email'] != null) {
@@ -43,14 +39,13 @@ class _CreateAccountOtpScreenState extends State<CreateAccountOtpScreen> {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         // Trigger OTP resend and show notification
         _authController.resendOtp().then((success) {
+          if (!mounted) return;
           String message =
               success
                   ? 'A verification code has been sent to your email'
-                  : ErrorMessageHelper.cleanErrorMessage(
-                    _authController.errorMessage.value.isNotEmpty
-                        ? _authController.errorMessage.value
-                        : 'Failed to send verification code. Try using the resend button.',
-                  );
+                  : (_authController.errorMessage.value.isNotEmpty
+                      ? _authController.errorMessage.value
+                      : 'Failed to send verification code. Try using the resend button.');
 
           Get.snackbar(
             success ? 'Code Sent' : 'Error',
@@ -63,80 +58,46 @@ class _CreateAccountOtpScreenState extends State<CreateAccountOtpScreen> {
         });
       });
     }
-
-    // Set up focus node listeners for auto-advance
-    for (int i = 0; i < 4; i++) {
-      _focusNodes[i].addListener(() {
-        if (_focusNodes[i].hasFocus && _otpControllers[i].text.isNotEmpty) {
-          _focusNodes[i + 1].requestFocus();
-        }
-      });
-    }
   }
 
   @override
   void dispose() {
-    _timer?.cancel();
-    for (var controller in _otpControllers) {
-      controller.dispose();
-    }
-    for (var focusNode in _focusNodes) {
-      focusNode.dispose();
-    }
+    _otpController.dispose();
+    _otpFocusNode.dispose();
     super.dispose();
   }
 
-  void _startResendTimer() {
-    _timer?.cancel();
-    _resendSeconds = 30;
-    _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      if (_resendSeconds > 0) {
-        setState(() {
-          _resendSeconds--;
-        });
-      } else {
-        timer.cancel();
-      }
-    });
-  }
-
-  void _resendCode() async {
-    if (_resendSeconds == 0) {
-      final result = await _authController.resendOtp();
-      if (result) {
-        Get.snackbar(
-          'Success',
-          'OTP code has been resent to your email',
-          snackPosition: SnackPosition.BOTTOM,
-          backgroundColor: Colors.green[100],
-          colorText: Colors.green[900],
-          margin: const EdgeInsets.all(16),
-        );
-      } else {
-        String cleanError = ErrorMessageHelper.getUserFriendlyMessage(
-          _authController.errorMessage.value,
-        );
-
-        Get.snackbar(
-          'Error',
-          cleanError,
-          snackPosition: SnackPosition.BOTTOM,
-          backgroundColor: Colors.red[100],
-          colorText: Colors.red[900],
-          margin: const EdgeInsets.all(16),
-        );
-      }
-      _startResendTimer();
+  Future<void> _resendCode() async {
+    final success = await _authController.resendOtp();
+    if (!mounted) return;
+    if (success) {
+      _otpController.clear();
+      setState(() {
+        _isOtpValid = true;
+        _isOtpCorrect = false;
+      });
     }
+    Get.snackbar(
+      success ? 'Success' : 'Error',
+      success
+          ? 'OTP code has been resent to your email'
+          : (_authController.errorMessage.value.isNotEmpty
+              ? _authController.errorMessage.value
+              : 'Failed to resend the code.'),
+      snackPosition: SnackPosition.BOTTOM,
+      backgroundColor: success ? Colors.green[100] : Colors.red[100],
+      colorText: success ? Colors.green[900] : Colors.red[900],
+      margin: const EdgeInsets.all(16),
+    );
   }
 
-  void _verifyOtp() async {
-    // Collect OTP digits
-    final otp = _otpControllers.map((controller) => controller.text).join();
-
-    if (otp.length == 5) {
-      // Call the auth controller to complete signup with OTP
+  Future<void> _verifyOtp() async {
+    final otp = _otpController.text;
+    if (!RegExp(r'^\d{6}$').hasMatch(otp) || _isVerifying) return;
+    setState(() => _isVerifying = true);
+    try {
       final success = await _authController.completeSignup(otp);
+      if (!mounted) return;
 
       if (success) {
         setState(() {
@@ -180,34 +141,35 @@ class _CreateAccountOtpScreenState extends State<CreateAccountOtpScreen> {
           _isOtpCorrect = false;
         });
 
-        // Show error message
-        String cleanError = ErrorMessageHelper.getUserFriendlyMessage(
-          _authController.errorMessage.value,
-        );
+        final serverError = _authController.errorMessage.value;
+        final errorText =
+            serverError.isNotEmpty ? serverError : 'Could not verify the code.';
+        final message = "$errorText\nTap 'Resend code' to get a new code.";
 
         Get.snackbar(
           'Error',
-          cleanError,
+          message,
           snackPosition: SnackPosition.BOTTOM,
           backgroundColor: Colors.red[100],
           colorText: Colors.red[900],
           margin: const EdgeInsets.all(16),
         );
-
-        // Clear the fields after a short delay
-        Future.delayed(const Duration(seconds: 1), () {
-          setState(() {
-            // Clear the fields for retry
-            for (var controller in _otpControllers) {
-              controller.clear();
-            }
-            // Reset validation state
-            _isOtpValid = true;
-            // Focus on first field again
-            _focusNodes[0].requestFocus();
-          });
-        });
       }
+    } catch (error, stackTrace) {
+      debugPrint('OTP verification failed: $error\n$stackTrace');
+      if (mounted) {
+        setState(() => _isOtpValid = false);
+        Get.snackbar(
+          'Error',
+          "${_authController.errorMessage.value.isNotEmpty ? _authController.errorMessage.value : error}\nTap 'Resend code' to get a new code.",
+          snackPosition: SnackPosition.BOTTOM,
+          backgroundColor: Colors.red[100],
+          colorText: Colors.red[900],
+          margin: const EdgeInsets.all(16),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isVerifying = false);
     }
   }
 
@@ -287,71 +249,109 @@ class _CreateAccountOtpScreenState extends State<CreateAccountOtpScreen> {
                 const SizedBox(height: 48.0),
 
                 // OTP Input Fields
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: List.generate(5, (index) {
-                    return Container(
-                      width: 50,
-                      height: 60,
-                      margin: const EdgeInsets.symmetric(horizontal: 4.0),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(8.0),
-                        border: Border.all(
-                          color:
-                              !_isOtpValid
-                                  ? const Color.fromARGB(255, 245, 117, 117)
-                                  : _isOtpCorrect
-                                  ? const Color(0xFF57C696)
-                                  : const Color(0xFFE8E8E8),
-                          width: !_isOtpValid || _isOtpCorrect ? 2.0 : 1.0,
+                Center(
+                  child: SizedBox(
+                    width: 312,
+                    height: 60,
+                    child: Stack(
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: List.generate(6, (index) {
+                            final code = _otpController.text;
+                            final hasDigit = index < code.length;
+                            final isActive = index == code.length.clamp(0, 5);
+                            return Container(
+                              width: 46,
+                              height: 60,
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(
+                                  color:
+                                      !_isOtpValid
+                                          ? const Color.fromARGB(
+                                            255,
+                                            245,
+                                            117,
+                                            117,
+                                          )
+                                          : _isOtpCorrect
+                                          ? const Color(0xFF57C696)
+                                          : isActive
+                                          ? const Color(0xFF5796FF)
+                                          : const Color(0xFFE8E8E8),
+                                  width:
+                                      isActive || !_isOtpValid || _isOtpCorrect
+                                          ? 2
+                                          : 1,
+                                ),
+                              ),
+                              child: Text(
+                                hasDigit ? code[index] : '',
+                                style: theme.textTheme.headlineSmall?.copyWith(
+                                  fontWeight: FontWeight.w500,
+                                  color: Colors.black,
+                                  fontFamily: GoogleFonts.inter().fontFamily,
+                                ),
+                              ),
+                            );
+                          }),
                         ),
-                      ),
-                      child: TextField(
-                        controller: _otpControllers[index],
-                        focusNode: _focusNodes[index],
-                        textAlign: TextAlign.center,
-                        keyboardType: TextInputType.number,
-                        maxLength: 1,
-                        style: theme.textTheme.headlineSmall?.copyWith(
-                          fontWeight: FontWeight.w500,
-                          color: Colors.black,
-                          fontFamily: GoogleFonts.inter().fontFamily,
+                        TextField(
+                          controller: _otpController,
+                          focusNode: _otpFocusNode,
+                          autofocus: true,
+                          keyboardType: TextInputType.number,
+                          textInputAction: TextInputAction.done,
+                          maxLength: 6,
+                          style: const TextStyle(color: Colors.transparent),
+                          cursorColor: Colors.transparent,
+                          decoration: const InputDecoration(
+                            counterText: '',
+                            border: InputBorder.none,
+                            contentPadding: EdgeInsets.zero,
+                          ),
+                          inputFormatters: [
+                            FilteringTextInputFormatter.digitsOnly,
+                            LengthLimitingTextInputFormatter(6),
+                          ],
+                          onTap: () {
+                            final end = _otpController.text.length;
+                            _otpController.selection = TextSelection.collapsed(
+                              offset: end,
+                            );
+                          },
+                          onChanged: (value) {
+                            setState(() {
+                              _isOtpValid = true;
+                              _isOtpCorrect = false;
+                            });
+                            if (value.length == 6) _verifyOtp();
+                          },
+                          onSubmitted: (_) => _verifyOtp(),
                         ),
-                        decoration: const InputDecoration(
-                          counterText: '',
-                          border: InputBorder.none,
-                        ),
-                        inputFormatters: [
-                          FilteringTextInputFormatter.digitsOnly,
-                        ],
-                        onChanged: (value) {
-                          if (value.isNotEmpty) {
-                            // Auto-advance to next field
-                            if (index < 4) {
-                              _focusNodes[index + 1].requestFocus();
-                            } else {
-                              // Last field filled, verify OTP
-                              _verifyOtp();
-                            }
-                          } else if (value.isEmpty && index > 0) {
-                            // Handle backspace - go back to previous field
-                            _focusNodes[index - 1].requestFocus();
-                          }
-                        },
-                      ),
-                    );
-                  }),
+                      ],
+                    ),
+                  ),
+                ),
+
+                const SizedBox(height: 12),
+                Text(
+                  'Code is valid for 1 hour.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: Colors.grey[600],
+                  ),
                 ),
 
                 const SizedBox(height: 32.0),
 
-                // Resend code timer/button
+                // Resend remains available; only the in-flight request disables it.
                 Obx(
                   () => GestureDetector(
                     onTap:
-                        (_resendSeconds > 0 ||
-                                _authController.isResendingOtp.value)
+                        _authController.isResendingOtp.value
                             ? null
                             : _resendCode,
                     child:
@@ -380,16 +380,11 @@ class _CreateAccountOtpScreenState extends State<CreateAccountOtpScreen> {
                               ],
                             )
                             : Text(
-                              _resendSeconds > 0
-                                  ? 'Resend code in $_resendSeconds'
-                                  : 'Resend code',
+                              'Resend code',
                               style: TextStyle(
                                 fontSize: 14,
                                 fontWeight: FontWeight.w500,
-                                color:
-                                    _resendSeconds > 0
-                                        ? Colors.grey
-                                        : const Color(0xFF5796FF),
+                                color: const Color(0xFF5796FF),
                                 fontFamily: GoogleFonts.inter().fontFamily,
                               ),
                             ),
@@ -402,7 +397,9 @@ class _CreateAccountOtpScreenState extends State<CreateAccountOtpScreen> {
                 Obx(
                   () => ElevatedButton(
                     onPressed:
-                        _authController.isCompletingSignup.value
+                        _authController.isCompletingSignup.value ||
+                                _isVerifying ||
+                                _otpController.text.length != 6
                             ? null
                             : _verifyOtp,
                     style: ElevatedButton.styleFrom(
