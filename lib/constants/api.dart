@@ -10,7 +10,7 @@ class ApiConstants {
   static const String baseUrl = String.fromEnvironment(
     'API_BASE_URL',
     defaultValue:
-        'https://kampus-colab-cdgdg9gec3g7b0bb.canadacentral-01.azurewebsites.net',
+        'https://kampus-collab-btbxgab6b4fddje7.westeurope-01.azurewebsites.net/',
   );
   static const String apiPrefix = '$baseUrl/api';
 
