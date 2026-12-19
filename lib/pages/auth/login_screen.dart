@@ -83,7 +83,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 children: [
                   // Logo
                   Text(
-                    'INKSTRYQ',
+                    'QOLLEDGE',
                     style: theme.textTheme.headlineMedium?.copyWith(
                       fontWeight: FontWeight.w600,
                       letterSpacing: 1.5,

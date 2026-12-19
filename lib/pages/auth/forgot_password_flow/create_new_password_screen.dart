@@ -63,7 +63,7 @@ class _CreateNewPasswordScreenState extends State<CreateNewPasswordScreen> {
                       
                       // Logo
                       Text(
-                                      'INKSTRYQ',
+                                      'QOLLEDGE',
                                       style: theme.textTheme.headlineMedium?.copyWith(
                       fontWeight: FontWeight.w600,
                       letterSpacing: 1.5,

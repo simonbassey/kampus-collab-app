@@ -81,7 +81,7 @@ class SplashScreenState extends State<SplashScreen>
                 // You can replace this with your app logo
                 const SizedBox(height: 24),
                 Text(
-                  'INKSTRYQ',
+                  'QOLLEDGE',
                   style: TextStyle(
                     fontSize: 32,
                     fontWeight: FontWeight.bold,

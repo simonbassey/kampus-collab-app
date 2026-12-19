@@ -86,9 +86,9 @@ class FeedAppBar extends StatelessWidget {
 
                     const SizedBox(width: 12),
 
-                    // App title - blue INKSTRYQ text as shown in image
+                    // App title - blue QOLLEDGE text as shown in image
                     const Text(
-                      'INKSTRYQ',
+                      'QOLLEDGE',
                       style: TextStyle(
                         fontFamily: 'Monda',
                         fontWeight: FontWeight.w600,
