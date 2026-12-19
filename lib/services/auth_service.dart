@@ -4,6 +4,22 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../constants/api.dart';
 
 class AuthService {
+  /// The API has returned auth payloads both at the root and under `data`.
+  /// Accept the common token names from either shape and reject empty values.
+  String? _extractAuthToken(dynamic responseData) {
+    if (responseData is String) {
+      return responseData.isNotEmpty ? responseData : null;
+    }
+    if (responseData is! Map) return null;
+
+    for (final key in const ['token', 'accessToken', 'access_token']) {
+      final value = responseData[key];
+      if (value is String && value.isNotEmpty) return value;
+    }
+
+    return _extractAuthToken(responseData['data']);
+  }
+
   // Store auth token
   Future<void> saveToken(String token) async {
     final prefs = await SharedPreferences.getInstance();
@@ -35,13 +51,13 @@ class AuthService {
           }
           final responseData = jsonDecode(response.body);
           // Save the token
-          if (responseData != null) {
-            final token =
-                responseData is String ? responseData : responseData['token'];
-            if (token != null) {
-              await saveToken(token);
-            }
+          final token = _extractAuthToken(responseData);
+          if (token == null) {
+            throw FormatException(
+              'Login response did not contain a non-empty auth token',
+            );
           }
+          await saveToken(token);
 
           return {
             'success': true,
@@ -319,18 +335,21 @@ class AuthService {
           final responseData = jsonDecode(response.body);
 
           // If successful, save the token
-          if (responseData['data'] != null &&
-              responseData['data']['token'] != null) {
-            await saveToken(responseData['data']['token']);
+          final token = _extractAuthToken(responseData);
+          if (token == null) {
+            throw FormatException(
+              'OTP verification response did not contain a non-empty auth token',
+            );
           }
+          await saveToken(token);
 
           return {
             'success': true,
             'message': 'Account creation completed successfully',
             'data': responseData['data'],
           };
-        } catch (e) {
-          print('Error parsing complete signup response: $e');
+        } catch (e, stackTrace) {
+          print('Error handling complete signup response: $e\n$stackTrace');
           return {
             'success': false,
             'message': 'Failed to parse server response: $e',
