@@ -25,16 +25,16 @@ class InstitutionModel {
 
   factory InstitutionModel.fromJson(Map<String, dynamic> json) {
     return InstitutionModel(
-      id: json['id'],
-      name: json['name'],
-      domain: json['domain'],
-      collegeType: json['collegeType'],
-      verificationStatus: json['verificationStatus'],
-      accountStatus: json['accountStatus'],
-      createdAt: json['createdAt'],
-      updatedAt: json['updatedAt'],
-      contactCount: json['contactCount'],
-      facultyCount: json['facultyCount'],
+      id: (json['id'] as num).toInt(),
+      name: json['name'] as String? ?? 'Unnamed institution',
+      domain: json['domain'] as String? ?? '',
+      collegeType: json['collegeType'] as String? ?? '',
+      verificationStatus: json['verificationStatus']?.toString() ?? '',
+      accountStatus: json['accountStatus']?.toString() ?? '',
+      createdAt: json['createdAt']?.toString() ?? '',
+      updatedAt: json['updatedAt']?.toString(),
+      contactCount: (json['contactCount'] as num?)?.toInt() ?? 0,
+      facultyCount: (json['facultyCount'] as num?)?.toInt() ?? 0,
     );
   }
 

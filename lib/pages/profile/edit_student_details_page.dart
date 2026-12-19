@@ -25,6 +25,11 @@ class _EditStudentDetailsPageState extends State<EditStudentDetailsPage> {
   int _year = 1;
   bool _loading = true;
   bool _saving = false;
+  bool _loadingFaculties = false;
+  bool _loadingPrograms = false;
+  String? _institutionError;
+  String? _facultyError;
+  String? _programError;
 
   @override
   void initState() {
@@ -33,9 +38,14 @@ class _EditStudentDetailsPageState extends State<EditStudentDetailsPage> {
   }
 
   Future<void> _loadInstitutions() async {
+    setState(() {
+      _loading = true;
+      _institutionError = null;
+    });
     try {
       final items = await _academic.getInstitutions();
-      final currentId = _profile.studentProfile.value?.academicDetails?.institutionId ??
+      final currentId =
+          _profile.studentProfile.value?.academicDetails?.institutionId ??
           _profile.studentProfile.value?.institutionId;
       setState(() {
         _institutions = items;
@@ -43,48 +53,106 @@ class _EditStudentDetailsPageState extends State<EditStudentDetailsPage> {
         _loading = false;
       });
       if (_institution != null) await _loadFaculties(_institution!);
+      if (items.isEmpty && mounted) {
+        setState(
+          () => _institutionError = 'No institutions are available yet.',
+        );
+      }
     } catch (e) {
-      setState(() => _loading = false);
-      Get.snackbar('Could not load institutions', '$e');
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _institutionError = _readableError(e);
+      });
     }
   }
 
   Future<void> _loadFaculties(InstitutionModel institution) async {
-    final items = await _academic.getFacultiesByInstitution(institution.id);
-    final currentProfile = _profile.studentProfile.value;
-    final currentAcademic = currentProfile?.academicDetails;
-    final currentInstitutionId =
-        currentAcademic?.institutionId ?? currentProfile?.institutionId;
     setState(() {
-      _faculties = items;
-      final currentFacultyId = currentInstitutionId == institution.id
-          ? currentAcademic?.facultyOrDisciplineId ?? currentProfile?.facultyId
-          : null;
-      _faculty = items.where((e) => e.id == currentFacultyId).firstOrNull;
+      _loadingFaculties = true;
+      _facultyError = null;
+      _faculties = [];
       _programs = [];
+      _faculty = null;
       _program = null;
-      _year = currentAcademic?.yearOfStudy ??
-          _profile.studentProfile.value?.yearOfStudy ?? 1;
     });
-    if (_faculty != null) await _loadPrograms(institution.id, _faculty!);
+    try {
+      final items = await _academic.getFacultiesByInstitution(institution.id);
+      final currentProfile = _profile.studentProfile.value;
+      final currentAcademic = currentProfile?.academicDetails;
+      final currentInstitutionId =
+          currentAcademic?.institutionId ?? currentProfile?.institutionId;
+      final currentFacultyId =
+          currentInstitutionId == institution.id
+              ? currentAcademic?.facultyOrDisciplineId ??
+                  currentProfile?.facultyId
+              : null;
+      if (!mounted) return;
+      setState(() {
+        _faculties = items;
+        _faculty = items.where((e) => e.id == currentFacultyId).firstOrNull;
+        _loadingFaculties = false;
+        if (items.isEmpty)
+          _facultyError = 'No faculties are available for this institution.';
+        _year =
+            currentAcademic?.yearOfStudy ?? currentProfile?.yearOfStudy ?? 1;
+      });
+      if (_faculty != null) await _loadPrograms(institution.id, _faculty!);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loadingFaculties = false;
+        _facultyError = _readableError(e);
+      });
+    }
   }
 
   Future<void> _loadPrograms(int institutionId, FacultyModel faculty) async {
-    final items = await _academic.getProgramsByInstitutionAndFaculty(institutionId, faculty.id);
-    final currentProfile = _profile.studentProfile.value;
-    final currentAcademic = currentProfile?.academicDetails;
-    final currentId = currentAcademic?.institutionId == institutionId
-        ? currentAcademic?.departmentOrProgramId ?? currentProfile?.departmentOrProgramId
-        : null;
     setState(() {
-      _programs = items;
-      _program = items.where((e) => e.id == currentId).firstOrNull;
+      _loadingPrograms = true;
+      _programError = null;
+      _programs = [];
+      _program = null;
     });
+    try {
+      final items = await _academic.getProgramsByInstitutionAndFaculty(
+        institutionId,
+        faculty.id,
+      );
+      final currentProfile = _profile.studentProfile.value;
+      final currentAcademic = currentProfile?.academicDetails;
+      final currentId =
+          currentAcademic?.institutionId == institutionId &&
+                  currentAcademic?.facultyOrDisciplineId == faculty.id
+              ? currentAcademic?.departmentOrProgramId ??
+                  currentProfile?.departmentOrProgramId
+              : null;
+      if (!mounted) return;
+      setState(() {
+        _programs = items;
+        _program = items.where((e) => e.id == currentId).firstOrNull;
+        _loadingPrograms = false;
+        if (items.isEmpty)
+          _programError = 'No programs are available for this faculty.';
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loadingPrograms = false;
+        _programError = _readableError(e);
+      });
+    }
   }
+
+  String _readableError(Object error) =>
+      error.toString().replaceFirst('Exception: ', '');
 
   Future<void> _save() async {
     if (_institution == null || _faculty == null || _program == null) {
-      Get.snackbar('Missing details', 'Choose your institution, faculty, and program.');
+      Get.snackbar(
+        'Missing details',
+        'Choose your institution, faculty, and program.',
+      );
       return;
     }
     setState(() => _saving = true);
@@ -112,47 +180,171 @@ class _EditStudentDetailsPageState extends State<EditStudentDetailsPage> {
     final enabled = !_loading && !_saving;
     return Scaffold(
       appBar: AppBar(title: const Text('Student details')),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : ListView(padding: const EdgeInsets.all(20), children: [
-              DropdownButtonFormField<InstitutionModel>(
-                value: _institution,
-                decoration: const InputDecoration(labelText: 'Institution'),
-                items: _institutions.map((e) => DropdownMenuItem(value: e, child: Text(e.name))).toList(),
-                onChanged: !enabled ? null : (value) async {
-                  if (value == null) return;
-                  setState(() { _institution = value; _faculty = null; _program = null; _faculties = []; _programs = []; });
-                  await _loadFaculties(value);
-                },
+      body:
+          _loading
+              ? const Center(child: CircularProgressIndicator())
+              : ListView(
+                padding: const EdgeInsets.all(20),
+                children: [
+                  if (_institutionError != null)
+                    _message(_institutionError!, retry: _loadInstitutions),
+                  DropdownButtonFormField<InstitutionModel>(
+                    value: _institution,
+                    decoration: InputDecoration(
+                      labelText: 'Institution',
+                      helperText:
+                          _institutions.isEmpty && _institutionError == null
+                              ? 'No institutions are available.'
+                              : null,
+                    ),
+                    items:
+                        _institutions
+                            .map(
+                              (e) => DropdownMenuItem(
+                                value: e,
+                                child: Text(e.name),
+                              ),
+                            )
+                            .toList(),
+                    onChanged:
+                        !enabled || _institutions.isEmpty
+                            ? null
+                            : (value) async {
+                              if (value == null) return;
+                              setState(() {
+                                _institution = value;
+                                _faculty = null;
+                                _program = null;
+                                _faculties = [];
+                                _programs = [];
+                              });
+                              await _loadFaculties(value);
+                            },
+                  ),
+                  if (_loadingFaculties) const LinearProgressIndicator(),
+                  if (_facultyError != null)
+                    _message(
+                      _facultyError!,
+                      retry:
+                          _institution == null
+                              ? null
+                              : () => _loadFaculties(_institution!),
+                    ),
+                  const SizedBox(height: 16),
+                  DropdownButtonFormField<FacultyModel>(
+                    value: _faculty,
+                    decoration: InputDecoration(
+                      labelText: 'Faculty',
+                      helperText:
+                          _institution == null
+                              ? 'Select an institution first.'
+                              : _faculties.isEmpty &&
+                                  !_loadingFaculties &&
+                                  _facultyError == null
+                              ? 'No faculties are available.'
+                              : null,
+                    ),
+                    items:
+                        _faculties
+                            .map(
+                              (e) => DropdownMenuItem(
+                                value: e,
+                                child: Text(e.name),
+                              ),
+                            )
+                            .toList(),
+                    onChanged:
+                        !enabled || _institution == null || _faculties.isEmpty
+                            ? null
+                            : (value) async {
+                              if (value == null || _institution == null) return;
+                              setState(() {
+                                _faculty = value;
+                                _program = null;
+                                _programs = [];
+                              });
+                              await _loadPrograms(_institution!.id, value);
+                            },
+                  ),
+                  if (_loadingPrograms) const LinearProgressIndicator(),
+                  if (_programError != null)
+                    _message(
+                      _programError!,
+                      retry:
+                          _institution == null || _faculty == null
+                              ? null
+                              : () =>
+                                  _loadPrograms(_institution!.id, _faculty!),
+                    ),
+                  const SizedBox(height: 16),
+                  DropdownButtonFormField<ProgramModel>(
+                    value: _program,
+                    decoration: InputDecoration(
+                      labelText: 'Program / Department',
+                      helperText:
+                          _faculty == null
+                              ? 'Select a faculty first.'
+                              : _programs.isEmpty &&
+                                  !_loadingPrograms &&
+                                  _programError == null
+                              ? 'No programs are available.'
+                              : null,
+                    ),
+                    items:
+                        _programs
+                            .map(
+                              (e) => DropdownMenuItem(
+                                value: e,
+                                child: Text(e.name),
+                              ),
+                            )
+                            .toList(),
+                    onChanged:
+                        enabled && _faculty != null && _programs.isNotEmpty
+                            ? (value) => setState(() => _program = value)
+                            : null,
+                  ),
+                  const SizedBox(height: 16),
+                  DropdownButtonFormField<int>(
+                    value: _year,
+                    decoration: const InputDecoration(
+                      labelText: 'Year of study',
+                    ),
+                    items:
+                        List.generate(10, (i) => i + 1)
+                            .map(
+                              (e) =>
+                                  DropdownMenuItem(value: e, child: Text('$e')),
+                            )
+                            .toList(),
+                    onChanged:
+                        enabled
+                            ? (value) => setState(() => _year = value ?? 1)
+                            : null,
+                  ),
+                  const SizedBox(height: 24),
+                  FilledButton(
+                    onPressed: enabled ? _save : null,
+                    child: Text(_saving ? 'Saving…' : 'Save student details'),
+                  ),
+                ],
               ),
-              const SizedBox(height: 16),
-              DropdownButtonFormField<FacultyModel>(
-                value: _faculty,
-                decoration: const InputDecoration(labelText: 'Faculty'),
-                items: _faculties.map((e) => DropdownMenuItem(value: e, child: Text(e.name))).toList(),
-                onChanged: !enabled ? null : (value) async {
-                  if (value == null || _institution == null) return;
-                  setState(() { _faculty = value; _program = null; _programs = []; });
-                  await _loadPrograms(_institution!.id, value);
-                },
-              ),
-              const SizedBox(height: 16),
-              DropdownButtonFormField<ProgramModel>(
-                value: _program,
-                decoration: const InputDecoration(labelText: 'Program / Department'),
-                items: _programs.map((e) => DropdownMenuItem(value: e, child: Text(e.name))).toList(),
-                onChanged: enabled ? (value) => setState(() => _program = value) : null,
-              ),
-              const SizedBox(height: 16),
-              DropdownButtonFormField<int>(
-                value: _year,
-                decoration: const InputDecoration(labelText: 'Year of study'),
-                items: List.generate(10, (i) => i + 1).map((e) => DropdownMenuItem(value: e, child: Text('$e'))).toList(),
-                onChanged: enabled ? (value) => setState(() => _year = value ?? 1) : null,
-              ),
-              const SizedBox(height: 24),
-              FilledButton(onPressed: enabled ? _save : null, child: Text(_saving ? 'Saving…' : 'Save student details')),
-            ]),
     );
   }
+
+  Widget _message(String message, {VoidCallback? retry}) => Padding(
+    padding: const EdgeInsets.only(bottom: 12),
+    child: Row(
+      children: [
+        Expanded(
+          child: Text(
+            message,
+            style: TextStyle(color: Theme.of(context).colorScheme.error),
+          ),
+        ),
+        if (retry != null)
+          TextButton(onPressed: retry, child: const Text('Retry')),
+      ],
+    ),
+  );
 }

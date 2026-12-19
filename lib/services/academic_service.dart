@@ -13,6 +13,27 @@ class AcademicService {
   // Base URL
   final String baseUrl = ApiConstants.baseUrl;
 
+  String _responseError(http.Response response) {
+    var message = response.body.trim();
+    try {
+      final decoded = json.decode(message);
+      if (decoded is Map<String, dynamic>) {
+        message =
+            (decoded['message'] ??
+                    decoded['title'] ??
+                    decoded['detail'] ??
+                    message)
+                .toString();
+        if (decoded['errors'] != null)
+          message = '$message (${decoded['errors']})';
+      } else if (decoded is String) {
+        message = decoded;
+      }
+    } catch (_) {}
+    if (message.isEmpty) message = 'The server returned no error details.';
+    return 'HTTP ${response.statusCode}: $message';
+  }
+
   // Get all institutions
   Future<List<InstitutionModel>> getInstitutions() async {
     try {
@@ -75,7 +96,7 @@ class AcademicService {
           throw Exception('Failed to parse institutions response: $e');
         }
       } else {
-        throw Exception('Failed to load institutions: ${response.statusCode}');
+        throw Exception(_responseError(response));
       }
     } catch (e) {
       print('Exception fetching institutions: $e');
@@ -141,7 +162,7 @@ class AcademicService {
           throw Exception('Failed to parse faculties response: $e');
         }
       } else {
-        throw Exception('Failed to load faculties: ${response.statusCode}');
+        throw Exception(_responseError(response));
       }
     } catch (e) {
       print('Exception fetching faculties: $e');
@@ -210,7 +231,7 @@ class AcademicService {
           throw Exception('Failed to parse programs response: $e');
         }
       } else {
-        throw Exception('Failed to load programs: ${response.statusCode}');
+        throw Exception(_responseError(response));
       }
     } catch (e) {
       print('Exception fetching programs: $e');

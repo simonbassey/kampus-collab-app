@@ -19,13 +19,13 @@ class ProgramModel {
 
   factory ProgramModel.fromJson(Map<String, dynamic> json) {
     return ProgramModel(
-      id: json['id'],
-      name: json['name'],
-      duration: json['duration'],
-      facultyId: json['facultyId'],
-      isActive: json['isActive'],
-      createdAt: json['createdAt'],
-      updatedAt: json['updatedAt'],
+      id: (json['id'] as num).toInt(),
+      name: json['name'] as String? ?? 'Unnamed program',
+      duration: json['duration']?.toString() ?? '',
+      facultyId: (json['facultyId'] as num).toInt(),
+      isActive: json['isActive'] as bool? ?? true,
+      createdAt: json['createdAt']?.toString() ?? '',
+      updatedAt: json['updatedAt']?.toString(),
     );
   }
 
