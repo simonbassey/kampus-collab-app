@@ -37,6 +37,7 @@ class ApiConstants {
   static const String getAllUsers = '$apiPrefix/users';
   static const String getUserFollowers = '$apiPrefix/users/{userId}/followers';
   static const String getUserFollowing = '$apiPrefix/users/{userId}/following';
+  static const String setUsername = '$apiPrefix/users/usernames/{username}/set';
   static const String followUser = '$apiPrefix/users/{userId}/follow';
   static const String unfollowUser = '$apiPrefix/users/{userId}/unfollow';
 

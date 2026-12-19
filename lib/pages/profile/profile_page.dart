@@ -759,23 +759,29 @@ class _ProfilePageState extends State<ProfilePage>
               academic.institutionName.isNotEmpty &&
               academic.departmentOrProgramName.isNotEmpty)
             // Display actual academic data
-            _buildEducationItem(
-              institution: academic.institutionName,
-              field: academic.departmentOrProgramName,
-              institutionSvg: 'assets/icons/flaculty.svg',
-              fieldSvg: 'assets/icons/department.svg',
-              fieldIconFallback: Icons.school_outlined,
-              institutionIconFallback: Icons.school_outlined,
+            InkWell(
+              onTap: () => Get.toNamed('/edit-student-details'),
+              child: _buildEducationItem(
+                institution: academic.institutionName,
+                field: academic.departmentOrProgramName,
+                institutionSvg: 'assets/icons/flaculty.svg',
+                fieldSvg: 'assets/icons/department.svg',
+                fieldIconFallback: Icons.school_outlined,
+                institutionIconFallback: Icons.school_outlined,
+              ),
             )
           else
             // Display placeholder when data is missing
-            _buildEducationItem(
-              institution: 'Add your institution',
-              field: 'Add your program/department',
-              institutionSvg: 'assets/icons/flaculty.svg',
-              fieldSvg: 'assets/icons/department.svg',
-              fieldIconFallback: Icons.school_outlined,
-              institutionIconFallback: Icons.school_outlined,
+            InkWell(
+              onTap: () => Get.toNamed('/edit-student-details'),
+              child: _buildEducationItem(
+                institution: 'Add your institution',
+                field: 'Add your program/department',
+                institutionSvg: 'assets/icons/flaculty.svg',
+                fieldSvg: 'assets/icons/department.svg',
+                fieldIconFallback: Icons.school_outlined,
+                institutionIconFallback: Icons.school_outlined,
+              ),
             ),
         ],
       );

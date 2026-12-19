@@ -345,11 +345,8 @@ class StudentProfileController extends GetxController {
       // Build the request payload
       final Map<String, dynamic> profileData = {};
 
-      // Only include fields that are provided, using field names from API documentation
-      // /api/profile/me PUT endpoint expects these exact field names
+      // UpdateStudentProfileDto only accepts these social profile fields.
       if (shortBio != null) profileData['shortBio'] = shortBio;
-      if (identityNumber != null)
-        profileData['identityNumber'] = identityNumber;
       if (academicEmail != null) profileData['academicEmail'] = academicEmail;
 
       // Handle profile image if provided
@@ -378,29 +375,13 @@ class StudentProfileController extends GetxController {
         }
       }
 
-      // Handle ID card image if provided
-      if (idCardFile != null) {
-        try {
-          print('Encoding ID card image for update with new API...');
-          final bytes = await idCardFile.readAsBytes();
-          final base64IdCard = base64Encode(bytes);
+      if (identityNumber != null || idCardFile != null) {
+        print('Identity evidence is managed by the verification API and is not part of UpdateStudentProfileDto.');
+      }
 
-          // Validate size - API has 4000 character limit
-          if (base64IdCard.length > 4000) {
-            print(
-              'Warning: ID card image is too large (${base64IdCard.length} chars). Maximum is 4000. Skipping ID card upload.',
-            );
-            // Don't set error value here - we'll still try to update other fields
-            // Just log the warning
-          } else {
-            profileData['identityCardBase64'] = base64IdCard;
-            print(
-              'ID card image encoded successfully (${base64IdCard.length} chars)',
-            );
-          }
-        } catch (e) {
-          print('Error encoding ID card image: $e');
-        }
+      if (profileData.isEmpty) {
+        error.value = 'Enter a supported profile field before saving.';
+        return false;
       }
 
       // Make the API call
@@ -414,6 +395,24 @@ class StudentProfileController extends GetxController {
       return true;
     } catch (e) {
       error.value = 'Failed to update profile with new API: $e';
+      print('Profile update failed: $e');
+      return false;
+    } finally {
+      isSaving.value = false;
+    }
+  }
+
+  Future<bool> updateUsername(String username) async {
+    isSaving.value = true;
+    error.value = '';
+    try {
+      await _profileService.setUsername(username);
+      final profile = studentProfile.value;
+      if (profile != null) studentProfile.value = profile.copyWith(username: username.trim());
+      return true;
+    } catch (e, stackTrace) {
+      error.value = 'Username update failed: $e';
+      print('Username update failed: $e\n$stackTrace');
       return false;
     } finally {
       isSaving.value = false;
@@ -452,6 +451,9 @@ class StudentProfileController extends GetxController {
     required int departmentOrProgramId,
     required int facultyOrDisciplineId,
     required int yearOfStudy,
+    String? institutionName,
+    String? facultyName,
+    String? departmentOrProgramName,
   }) async {
     if (!_authController.isAuthenticated.value) {
       error.value = 'User not authenticated';
@@ -469,12 +471,36 @@ class StudentProfileController extends GetxController {
       final updatedProfile = await _profileService.updateAcademicProfile(
         institutionId: institutionId,
         departmentOrProgramId: departmentOrProgramId,
-        facultyOrDisciplineId: facultyOrDisciplineId,
         yearOfStudy: yearOfStudy,
       );
 
       // Update the local profile with the returned data
-      studentProfile.value = updatedProfile;
+      final previous = studentProfile.value;
+      studentProfile.value = StudentProfileModel(
+        id: updatedProfile.id ?? previous?.id,
+        userId: updatedProfile.userId ?? previous?.userId,
+        fullName: updatedProfile.fullName ?? previous?.fullName,
+        username: updatedProfile.username ?? previous?.username,
+        email: updatedProfile.email.isNotEmpty ? updatedProfile.email : (previous?.email ?? ''),
+        profilePhotoUrl: updatedProfile.profilePhotoUrl ?? previous?.profilePhotoUrl,
+        shortBio: updatedProfile.shortBio ?? previous?.shortBio,
+        academicDetails: AcadmicProfileDetails(
+          institutionId: institutionId,
+          institutionName: institutionName ?? '',
+          facultyOrDisciplineId: facultyOrDisciplineId,
+          facultyOrDisciplineName: facultyName ?? '',
+          departmentOrProgramId: departmentOrProgramId,
+          departmentOrProgramName: departmentOrProgramName ?? '',
+          yearOfStudy: yearOfStudy,
+        ),
+        followerCount: updatedProfile.followerCount != 0 ? updatedProfile.followerCount : (previous?.followerCount ?? 0),
+        followingCount: updatedProfile.followingCount != 0 ? updatedProfile.followingCount : (previous?.followingCount ?? 0),
+        postCount: updatedProfile.postCount != 0 ? updatedProfile.postCount : (previous?.postCount ?? 0),
+        institutionId: institutionId,
+        departmentOrProgramId: departmentOrProgramId,
+        facultyId: facultyOrDisciplineId,
+        yearOfStudy: yearOfStudy,
+      );
       return true;
     } catch (e) {
       // Better error handling for network issues
