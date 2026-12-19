@@ -111,11 +111,6 @@ class AuthService {
             );
           }
 
-          // Automatically send OTP for unverified account
-          print("Sending OTP for unverified account: $email");
-          final otpResponse = await resendOtp(email);
-          print("OTP send response: $otpResponse");
-
           return {
             'success': false,
             'message': 'Email not verified',

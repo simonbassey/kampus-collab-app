@@ -6,7 +6,9 @@ import 'package:get/get.dart';
 import '../../../controllers/student_profile_controller.dart';
 
 class FeedAppBar extends StatelessWidget {
-  const FeedAppBar({Key? key}) : super(key: key);
+  final VoidCallback? onNotificationsTap;
+
+  const FeedAppBar({Key? key, this.onNotificationsTap}) : super(key: key);
 
   @override
   Widget build(BuildContext context) {
@@ -102,37 +104,16 @@ class FeedAppBar extends StatelessWidget {
                   ],
                 ),
 
-                // Action buttons - Search and Chat AI
+                // Search and notifications stay grouped at the end of the header.
                 Row(
                   children: [
-                    // AI Chat button
+                    // Search button
                     Material(
                       color: Colors.transparent,
                       borderRadius: BorderRadius.circular(20),
                       child: InkWell(
                         borderRadius: BorderRadius.circular(20),
                         onTap: () {
-                          // Navigate to chat AI page
-                          Get.toNamed('/chat_ai');
-                        },
-                        child: Padding(
-                          padding: const EdgeInsets.all(8.0),
-                          child: SvgPicture.asset(
-                            'assets/icons/chat_ai.svg',
-                            width: 77,
-                          ),
-                        ),
-                      ),
-                    ),
-
-                    // Search button with SVG icon
-                    Material(
-                      color: Colors.transparent,
-                      borderRadius: BorderRadius.circular(20),
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(20),
-                        onTap: () {
-                          // Navigate to search page
                           Get.toNamed('/feed-search');
                         },
                         child: Padding(
@@ -140,6 +121,24 @@ class FeedAppBar extends StatelessWidget {
                           child: SvgPicture.asset(
                             'assets/icons/search 02.svg',
                             width: 28,
+                          ),
+                        ),
+                      ),
+                    ),
+
+                    // Notification action can be connected by the containing screen.
+                    Material(
+                      color: Colors.transparent,
+                      borderRadius: BorderRadius.circular(20),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(20),
+                        onTap: onNotificationsTap,
+                        child: Padding(
+                          padding: const EdgeInsets.all(10.0),
+                          child: const Icon(
+                            Icons.notifications_none_rounded,
+                            size: 24,
+                            color: Color(0xFF444444),
                           ),
                         ),
                       ),

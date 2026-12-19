@@ -7,11 +7,33 @@ import '../constants/api.dart';
 import '../controllers/auth_controller.dart';
 import 'package:get/get.dart';
 
-class AcademicService {
-  final AuthController _authController = Get.find<AuthController>();
+abstract interface class AcademicCatalogDataSource {
+  Future<List<InstitutionModel>> getInstitutions();
+  Future<List<FacultyModel>> getFacultiesByInstitution(int institutionId);
+  Future<List<ProgramModel>> getProgramsByInstitutionAndFaculty(
+    int institutionId,
+    int facultyId,
+  );
+}
+
+typedef AuthTokenProvider = Future<String?> Function();
+
+class AcademicService implements AcademicCatalogDataSource {
+  AcademicService({http.Client? client, AuthTokenProvider? tokenProvider})
+    : _client = client ?? http.Client(),
+      _tokenProvider =
+          tokenProvider ?? (() => Get.find<AuthController>().getAuthToken());
+
+  final http.Client _client;
+  final AuthTokenProvider _tokenProvider;
 
   // Base URL
-  final String baseUrl = ApiConstants.baseUrl;
+  String get baseUrl => ApiConstants.baseUrl.replaceFirst(RegExp(r'/+$'), '');
+
+  Map<String, String> _headers(String? token) => {
+    'Content-Type': 'application/json',
+    if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
+  };
 
   String _responseError(http.Response response) {
     var message = response.body.trim();
@@ -35,19 +57,17 @@ class AcademicService {
   }
 
   // Get all institutions
+  @override
   Future<List<InstitutionModel>> getInstitutions() async {
     try {
-      final token = await _authController.getAuthToken();
+      final token = await _tokenProvider();
 
       print('Fetching institutions from: $baseUrl/api/institutions');
       print('Auth token: ${token != null ? 'Present' : 'Not found'}');
 
-      final response = await http.get(
+      final response = await _client.get(
         Uri.parse('$baseUrl/api/institutions'),
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer $token',
-        },
+        headers: _headers(token),
       );
 
       print('Institutions API Response Status: ${response.statusCode}');
@@ -105,23 +125,21 @@ class AcademicService {
   }
 
   // Get faculties for a specific institution
+  @override
   Future<List<FacultyModel>> getFacultiesByInstitution(
     int institutionId,
   ) async {
     try {
-      final token = await _authController.getAuthToken();
+      final token = await _tokenProvider();
 
       print(
         'Fetching faculties from: $baseUrl/api/institutions/$institutionId/faculties',
       );
       print('Auth token: ${token != null ? 'Present' : 'Not found'}');
 
-      final response = await http.get(
+      final response = await _client.get(
         Uri.parse('$baseUrl/api/institutions/$institutionId/faculties'),
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer $token',
-        },
+        headers: _headers(token),
       );
 
       print('Faculties API Response Status: ${response.statusCode}');
@@ -171,26 +189,24 @@ class AcademicService {
   }
 
   // Get programs for a specific institution and faculty
+  @override
   Future<List<ProgramModel>> getProgramsByInstitutionAndFaculty(
     int institutionId,
     int facultyId,
   ) async {
     try {
-      final token = await _authController.getAuthToken();
+      final token = await _tokenProvider();
 
       print(
         'Fetching programs from: $baseUrl/api/programs/programs/institution/$institutionId/faculty/$facultyId',
       );
       print('Auth token: ${token != null ? 'Present' : 'Not found'}');
 
-      final response = await http.get(
+      final response = await _client.get(
         Uri.parse(
           '$baseUrl/api/programs/programs/institution/$institutionId/faculty/$facultyId',
         ),
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer $token',
-        },
+        headers: _headers(token),
       );
 
       print('Programs API Response Status: ${response.statusCode}');
@@ -242,19 +258,16 @@ class AcademicService {
   // Get programs for a specific institution (backward compatibility)
   Future<List<ProgramModel>> getProgramsByInstitution(int institutionId) async {
     try {
-      final token = await _authController.getAuthToken();
+      final token = await _tokenProvider();
 
       print(
         'Fetching programs from: $baseUrl/api/programs/institution/$institutionId',
       );
       print('Auth token: ${token != null ? 'Present' : 'Not found'}');
 
-      final response = await http.get(
+      final response = await _client.get(
         Uri.parse('$baseUrl/api/programs/institution/$institutionId'),
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer $token',
-        },
+        headers: _headers(token),
       );
 
       print('Programs API Response Status: ${response.statusCode}');
@@ -318,18 +331,15 @@ class AcademicService {
     String collegeType,
   ) async {
     try {
-      final token = await _authController.getAuthToken();
+      final token = await _tokenProvider();
 
       print(
         'Creating institution: $name (Domain: $domain, Type: $collegeType)',
       );
 
-      final response = await http.post(
+      final response = await _client.post(
         Uri.parse('$baseUrl/api/institutions/create'),
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer $token',
-        },
+        headers: _headers(token),
         body: json.encode({
           'name': name,
           'domain': domain,
@@ -366,16 +376,13 @@ class AcademicService {
     String location,
   ) async {
     try {
-      final token = await _authController.getAuthToken();
+      final token = await _tokenProvider();
 
       print('Creating faculty: $facultyName for institution $institutionId');
 
-      final response = await http.post(
+      final response = await _client.post(
         Uri.parse('$baseUrl/api/institutions/$institutionId/faculties/add'),
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer $token',
-        },
+        headers: _headers(token),
         body: json.encode({
           'name': facultyName,
           'campus': campus,
@@ -413,7 +420,7 @@ class AcademicService {
     String durationYears,
   ) async {
     try {
-      final token = await _authController.getAuthToken();
+      final token = await _tokenProvider();
 
       print('Creating program: $programName (Duration: $durationYears years)');
 
@@ -426,12 +433,9 @@ class AcademicService {
 
       print('Create Program Request Body: ${json.encode(requestBody)}');
 
-      final response = await http.post(
+      final response = await _client.post(
         Uri.parse('$baseUrl/api/programs/create'),
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer $token',
-        },
+        headers: _headers(token),
         body: json.encode(requestBody),
       );
 

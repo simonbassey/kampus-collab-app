@@ -4,18 +4,38 @@ import '../../controllers/student_profile_controller.dart';
 import '../../models/faculty_model.dart';
 import '../../models/institution_model.dart';
 import '../../models/program_model.dart';
+import '../../models/student_profile_model.dart';
 import '../../services/academic_service.dart';
 
+typedef StudentDetailsSaver =
+    Future<bool> Function({
+      required int institutionId,
+      required int departmentOrProgramId,
+      required int facultyOrDisciplineId,
+      required int yearOfStudy,
+      required String institutionName,
+      required String facultyName,
+      required String departmentOrProgramName,
+    });
+
 class EditStudentDetailsPage extends StatefulWidget {
-  const EditStudentDetailsPage({super.key});
+  const EditStudentDetailsPage({
+    super.key,
+    this.academicDataSource,
+    this.initialProfile,
+    this.saveDetails,
+  });
+
+  final AcademicCatalogDataSource? academicDataSource;
+  final StudentProfileModel? initialProfile;
+  final StudentDetailsSaver? saveDetails;
 
   @override
   State<EditStudentDetailsPage> createState() => _EditStudentDetailsPageState();
 }
 
 class _EditStudentDetailsPageState extends State<EditStudentDetailsPage> {
-  final _profile = Get.find<StudentProfileController>();
-  final _academic = AcademicService();
+  late final AcademicCatalogDataSource _academic;
   List<InstitutionModel> _institutions = [];
   List<FacultyModel> _faculties = [];
   List<ProgramModel> _programs = [];
@@ -30,12 +50,19 @@ class _EditStudentDetailsPageState extends State<EditStudentDetailsPage> {
   String? _institutionError;
   String? _facultyError;
   String? _programError;
+  int _facultyRequestId = 0;
+  int _programRequestId = 0;
 
   @override
   void initState() {
     super.initState();
+    _academic = widget.academicDataSource ?? AcademicService();
     _loadInstitutions();
   }
+
+  StudentProfileModel? get _currentProfile =>
+      widget.initialProfile ??
+      Get.find<StudentProfileController>().studentProfile.value;
 
   Future<void> _loadInstitutions() async {
     setState(() {
@@ -44,20 +71,16 @@ class _EditStudentDetailsPageState extends State<EditStudentDetailsPage> {
     });
     try {
       final items = await _academic.getInstitutions();
+      if (!mounted) return;
+      final profile = _currentProfile;
       final currentId =
-          _profile.studentProfile.value?.academicDetails?.institutionId ??
-          _profile.studentProfile.value?.institutionId;
+          profile?.academicDetails?.institutionId ?? profile?.institutionId;
       setState(() {
         _institutions = items;
         _institution = items.where((e) => e.id == currentId).firstOrNull;
         _loading = false;
       });
       if (_institution != null) await _loadFaculties(_institution!);
-      if (items.isEmpty && mounted) {
-        setState(
-          () => _institutionError = 'No institutions are available yet.',
-        );
-      }
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -68,8 +91,11 @@ class _EditStudentDetailsPageState extends State<EditStudentDetailsPage> {
   }
 
   Future<void> _loadFaculties(InstitutionModel institution) async {
+    final requestId = ++_facultyRequestId;
+    ++_programRequestId;
     setState(() {
       _loadingFaculties = true;
+      _loadingPrograms = false;
       _facultyError = null;
       _faculties = [];
       _programs = [];
@@ -78,7 +104,8 @@ class _EditStudentDetailsPageState extends State<EditStudentDetailsPage> {
     });
     try {
       final items = await _academic.getFacultiesByInstitution(institution.id);
-      final currentProfile = _profile.studentProfile.value;
+      if (requestId != _facultyRequestId) return;
+      final currentProfile = _currentProfile;
       final currentAcademic = currentProfile?.academicDetails;
       final currentInstitutionId =
           currentAcademic?.institutionId ?? currentProfile?.institutionId;
@@ -87,7 +114,7 @@ class _EditStudentDetailsPageState extends State<EditStudentDetailsPage> {
               ? currentAcademic?.facultyOrDisciplineId ??
                   currentProfile?.facultyId
               : null;
-      if (!mounted) return;
+      if (!mounted || requestId != _facultyRequestId) return;
       setState(() {
         _faculties = items;
         _faculty = items.where((e) => e.id == currentFacultyId).firstOrNull;
@@ -99,7 +126,7 @@ class _EditStudentDetailsPageState extends State<EditStudentDetailsPage> {
       });
       if (_faculty != null) await _loadPrograms(institution.id, _faculty!);
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || requestId != _facultyRequestId) return;
       setState(() {
         _loadingFaculties = false;
         _facultyError = _readableError(e);
@@ -108,6 +135,7 @@ class _EditStudentDetailsPageState extends State<EditStudentDetailsPage> {
   }
 
   Future<void> _loadPrograms(int institutionId, FacultyModel faculty) async {
+    final requestId = ++_programRequestId;
     setState(() {
       _loadingPrograms = true;
       _programError = null;
@@ -119,7 +147,8 @@ class _EditStudentDetailsPageState extends State<EditStudentDetailsPage> {
         institutionId,
         faculty.id,
       );
-      final currentProfile = _profile.studentProfile.value;
+      if (requestId != _programRequestId) return;
+      final currentProfile = _currentProfile;
       final currentAcademic = currentProfile?.academicDetails;
       final currentId =
           currentAcademic?.institutionId == institutionId &&
@@ -127,7 +156,7 @@ class _EditStudentDetailsPageState extends State<EditStudentDetailsPage> {
               ? currentAcademic?.departmentOrProgramId ??
                   currentProfile?.departmentOrProgramId
               : null;
-      if (!mounted) return;
+      if (!mounted || requestId != _programRequestId) return;
       setState(() {
         _programs = items;
         _program = items.where((e) => e.id == currentId).firstOrNull;
@@ -136,7 +165,7 @@ class _EditStudentDetailsPageState extends State<EditStudentDetailsPage> {
           _programError = 'No programs are available for this faculty.';
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || requestId != _programRequestId) return;
       setState(() {
         _loadingPrograms = false;
         _programError = _readableError(e);
@@ -156,7 +185,10 @@ class _EditStudentDetailsPageState extends State<EditStudentDetailsPage> {
       return;
     }
     setState(() => _saving = true);
-    final success = await _profile.updateAcademicDetails(
+    final save =
+        widget.saveDetails ??
+        Get.find<StudentProfileController>().updateAcademicDetails;
+    final success = await save(
       institutionId: _institution!.id,
       departmentOrProgramId: _program!.id,
       facultyOrDisciplineId: _faculty!.id,
@@ -171,7 +203,11 @@ class _EditStudentDetailsPageState extends State<EditStudentDetailsPage> {
       Get.back();
       Get.snackbar('Saved', 'Student details updated.');
     } else {
-      Get.snackbar('Update failed', _profile.error.value);
+      final error =
+          widget.saveDetails == null
+              ? Get.find<StudentProfileController>().error.value
+              : 'Could not save student details. Please try again.';
+      Get.snackbar('Update failed', error);
     }
   }
 
@@ -188,21 +224,20 @@ class _EditStudentDetailsPageState extends State<EditStudentDetailsPage> {
                 children: [
                   if (_institutionError != null)
                     _message(_institutionError!, retry: _loadInstitutions),
+                  if (_institutions.isEmpty && _institutionError == null)
+                    _message(
+                      'No institutions found.',
+                      retry: _loadInstitutions,
+                    ),
                   DropdownButtonFormField<InstitutionModel>(
                     value: _institution,
-                    decoration: InputDecoration(
-                      labelText: 'Institution',
-                      helperText:
-                          _institutions.isEmpty && _institutionError == null
-                              ? 'No institutions are available.'
-                              : null,
-                    ),
+                    decoration: const InputDecoration(labelText: 'Institution'),
                     items:
                         _institutions
                             .map(
                               (e) => DropdownMenuItem(
                                 value: e,
-                                child: Text(e.name),
+                                child: Text(e.displayName),
                               ),
                             )
                             .toList(),
@@ -217,33 +252,18 @@ class _EditStudentDetailsPageState extends State<EditStudentDetailsPage> {
                                 _program = null;
                                 _faculties = [];
                                 _programs = [];
+                                _facultyError = null;
+                                _programError = null;
                               });
                               await _loadFaculties(value);
                             },
                   ),
-                  if (_loadingFaculties) const LinearProgressIndicator(),
-                  if (_facultyError != null)
-                    _message(
-                      _facultyError!,
-                      retry:
-                          _institution == null
-                              ? null
-                              : () => _loadFaculties(_institution!),
-                    ),
+                  if (_institution == null)
+                    _fieldHint('Select an institution first.'),
                   const SizedBox(height: 16),
                   DropdownButtonFormField<FacultyModel>(
                     value: _faculty,
-                    decoration: InputDecoration(
-                      labelText: 'Faculty',
-                      helperText:
-                          _institution == null
-                              ? 'Select an institution first.'
-                              : _faculties.isEmpty &&
-                                  !_loadingFaculties &&
-                                  _facultyError == null
-                              ? 'No faculties are available.'
-                              : null,
-                    ),
+                    decoration: const InputDecoration(labelText: 'Faculty'),
                     items:
                         _faculties
                             .map(
@@ -262,33 +282,30 @@ class _EditStudentDetailsPageState extends State<EditStudentDetailsPage> {
                                 _faculty = value;
                                 _program = null;
                                 _programs = [];
+                                _programError = null;
                               });
                               await _loadPrograms(_institution!.id, value);
                             },
                   ),
-                  if (_loadingPrograms) const LinearProgressIndicator(),
-                  if (_programError != null)
+                  if (_loadingFaculties) const LinearProgressIndicator(),
+                  if (_facultyError != null)
                     _message(
-                      _programError!,
+                      _facultyError!,
                       retry:
-                          _institution == null || _faculty == null
+                          _institution == null
                               ? null
-                              : () =>
-                                  _loadPrograms(_institution!.id, _faculty!),
+                              : () => _loadFaculties(_institution!),
                     ),
+                  if (_institution != null &&
+                      _faculty == null &&
+                      !_loadingFaculties &&
+                      _facultyError == null)
+                    _fieldHint('Select a faculty first.'),
                   const SizedBox(height: 16),
                   DropdownButtonFormField<ProgramModel>(
                     value: _program,
-                    decoration: InputDecoration(
+                    decoration: const InputDecoration(
                       labelText: 'Program / Department',
-                      helperText:
-                          _faculty == null
-                              ? 'Select a faculty first.'
-                              : _programs.isEmpty &&
-                                  !_loadingPrograms &&
-                                  _programError == null
-                              ? 'No programs are available.'
-                              : null,
                     ),
                     items:
                         _programs
@@ -304,6 +321,21 @@ class _EditStudentDetailsPageState extends State<EditStudentDetailsPage> {
                             ? (value) => setState(() => _program = value)
                             : null,
                   ),
+                  if (_loadingPrograms) const LinearProgressIndicator(),
+                  if (_programError != null)
+                    _message(
+                      _programError!,
+                      retry:
+                          _institution == null || _faculty == null
+                              ? null
+                              : () =>
+                                  _loadPrograms(_institution!.id, _faculty!),
+                    ),
+                  if (_faculty != null &&
+                      _programs.isEmpty &&
+                      !_loadingPrograms &&
+                      _programError == null)
+                    _message('No departments are available for this faculty.'),
                   const SizedBox(height: 16),
                   DropdownButtonFormField<int>(
                     value: _year,
@@ -345,6 +377,14 @@ class _EditStudentDetailsPageState extends State<EditStudentDetailsPage> {
         if (retry != null)
           TextButton(onPressed: retry, child: const Text('Retry')),
       ],
+    ),
+  );
+
+  Widget _fieldHint(String message) => Padding(
+    padding: const EdgeInsets.only(left: 12, top: 4),
+    child: Text(
+      message,
+      style: TextStyle(color: Theme.of(context).hintColor, fontSize: 12),
     ),
   );
 }

@@ -42,7 +42,7 @@ class _LoginScreenState extends State<LoginScreen> {
         // Navigate to OTP verification screen - using off() to avoid potential navigator locks
         Get.off(
           () => const CreateAccountOtpScreen(),
-          arguments: {'email': result['email']},
+          arguments: {'email': result['email'], 'resendOnOpen': true},
         );
       } else {
         // Clean error message before showing to user

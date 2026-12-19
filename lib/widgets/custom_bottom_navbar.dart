@@ -66,8 +66,8 @@ class CustomBottomNavBar extends StatelessWidget {
                     ),
                     _buildNavItem(
                       index: 4,
-                      svgPath: _getNotificationSvg(),
-                      label: 'Notification',
+                      svgPath: _getAsqAiSvg(),
+                      label: 'AsqAI',
                       isActive: currentIndex == 4,
                       onTap: () => onTap(4),
                     ),
@@ -136,10 +136,10 @@ class CustomBottomNavBar extends StatelessWidget {
     required bool isActive,
     required VoidCallback onTap,
   }) {
-    return GestureDetector(
-      onTap: onTap,
-      child: SizedBox(
-        width: 69,
+    return Expanded(
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -179,7 +179,7 @@ class CustomBottomNavBar extends StatelessWidget {
     return 'assets/icons/vault.svg';
   }
 
-  String _getNotificationSvg() {
-    return 'assets/icons/notification.svg';
+  String _getAsqAiSvg() {
+    return 'assets/icons/asq_ai.svg';
   }
 }
