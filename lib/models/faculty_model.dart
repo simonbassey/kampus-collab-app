@@ -11,9 +11,9 @@ class FacultyModel {
 
   factory FacultyModel.fromJson(Map<String, dynamic> json) {
     return FacultyModel(
-      id: json['id'] as int,
-      name: json['name'] as String,
-      institutionId: json['institutionId'] as int,
+      id: (json['id'] as num).toInt(),
+      name: json['name'] as String? ?? 'Unnamed faculty',
+      institutionId: (json['institutionId'] as num).toInt(),
     );
   }
 

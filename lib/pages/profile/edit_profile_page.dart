@@ -20,14 +20,12 @@ class _EditProfilePageState extends State<EditProfilePage> {
 
   // Form controllers - matching API parameters
   final TextEditingController _shortBioController = TextEditingController();
-  final TextEditingController _identityNumberController =
-      TextEditingController();
+  final TextEditingController _usernameController = TextEditingController();
   final TextEditingController _academicEmailController =
       TextEditingController();
 
   // For profile picture and identity card
   File? _profileImage;
-  File? _identityCardImage;
   final ImagePicker _imagePicker = ImagePicker();
 
   bool _isFormChanged = false;
@@ -41,7 +39,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
   @override
   void dispose() {
     _shortBioController.dispose();
-    _identityNumberController.dispose();
+    _usernameController.dispose();
     _academicEmailController.dispose();
     super.dispose();
   }
@@ -83,14 +81,11 @@ class _EditProfilePageState extends State<EditProfilePage> {
       print('EditProfilePage: Profile found - ${profile.fullName}');
 
       _shortBioController.text = profile.shortBio ?? '';
-      _identityNumberController.text =
-          profile.identityNumber ??
-          profile.academicDetails?.identityNumber ??
-          '';
+      _usernameController.text = profile.username ?? '';
       _academicEmailController.text = profile.email;
 
       print(
-        'EditProfilePage: Loaded - Bio: "${profile.shortBio}", ID: "${_identityNumberController.text}", Email: "${profile.email}"',
+        'EditProfilePage: Loaded - Bio: "${profile.shortBio}", Email: "${profile.email}"',
       );
     } else {
       print('EditProfilePage: No profile data available');
@@ -113,19 +108,17 @@ class _EditProfilePageState extends State<EditProfilePage> {
     }
   }
 
-  Future<void> _pickIdentityCard() async {
-    final XFile? pickedFile = await _imagePicker.pickImage(
-      source: ImageSource.gallery,
-      maxWidth: 400,
-      maxHeight: 400,
-      imageQuality: 50,
-    );
-
-    if (pickedFile != null) {
-      setState(() {
-        _identityCardImage = File(pickedFile.path);
-        _isFormChanged = true;
-      });
+  Future<void> _saveUsername() async {
+    final username = _usernameController.text.trim();
+    if (username.length < 3) {
+      Get.snackbar('Invalid username', 'Username must be at least 3 characters.');
+      return;
+    }
+    final success = await _profileController.updateUsername(username);
+    if (success) {
+      Get.snackbar('Success', 'Username updated successfully.');
+    } else {
+      Get.snackbar('Username update failed', _profileController.error.value);
     }
   }
 
@@ -139,10 +132,8 @@ class _EditProfilePageState extends State<EditProfilePage> {
     // Log the request payload for debugging
     final requestPayload = {
       'shortBio': _shortBioController.text,
-      'identityNumber': _identityNumberController.text,
       'academicEmail': _academicEmailController.text,
       'hasProfileImage': _profileImage != null,
-      'hasIdentityCard': _identityCardImage != null,
     };
     print('API Request payload: $requestPayload');
 
@@ -152,16 +143,11 @@ class _EditProfilePageState extends State<EditProfilePage> {
             _shortBioController.text.isNotEmpty
                 ? _shortBioController.text
                 : null,
-        identityNumber:
-            _identityNumberController.text.isNotEmpty
-                ? _identityNumberController.text
-                : null,
         academicEmail:
             _academicEmailController.text.isNotEmpty
                 ? _academicEmailController.text
                 : null,
         profileImageFile: _profileImage,
-        idCardFile: _identityCardImage,
       );
 
       // If the update failed, show helpful error message
@@ -204,9 +190,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
         });
       } else {
         // Clean error message before showing to user
-        String cleanError = ErrorMessageHelper.getUserFriendlyMessage(
-          _profileController.error.value,
-        );
+        final cleanError = _profileController.error.value;
 
         // Check if it's the "profile not found" error - show dialog with option to go to academic details
         if (cleanError.contains('academic details')) {
@@ -470,20 +454,25 @@ class _EditProfilePageState extends State<EditProfilePage> {
                 _buildProfileAvatar(profile),
                 const SizedBox(height: 32),
 
+                _buildFormField(
+                  'Username',
+                  'Choose a username',
+                  _usernameController,
+                ),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
+                    onPressed: _saveUsername,
+                    child: const Text('Save username'),
+                  ),
+                ),
+
                 // Short Bio
                 _buildFormField(
                   'Short Bio',
                   'Tell your friends about yourself',
                   _shortBioController,
                   maxLines: 3,
-                ),
-                const SizedBox(height: 24),
-
-                // Identity Number
-                _buildFormField(
-                  'Identity Number',
-                  'Your student ID number',
-                  _identityNumberController,
                 ),
                 const SizedBox(height: 24),
 
@@ -496,8 +485,6 @@ class _EditProfilePageState extends State<EditProfilePage> {
                 ),
                 const SizedBox(height: 24),
 
-                // Identity Card Upload
-                _buildIdentityCardUpload(),
               ],
             ),
           ),
@@ -633,84 +620,6 @@ class _EditProfilePageState extends State<EditProfilePage> {
           ),
         ],
       ),
-    );
-  }
-
-  Widget _buildIdentityCardUpload() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text(
-          'Upload Identity Card',
-          style: TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.w500,
-            color: Colors.black87,
-          ),
-        ),
-        const SizedBox(height: 8),
-        InkWell(
-          onTap: _pickIdentityCard,
-          borderRadius: BorderRadius.circular(8),
-          child: Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(vertical: 12),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(0),
-              border: Border(bottom: BorderSide(color: Colors.grey[300]!)),
-            ),
-            child: Column(
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.start,
-                  children: [
-                    const SizedBox(width: 16),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 8,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF5796FF),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: const Text(
-                        'Choose File',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        _identityCardImage != null
-                            ? 'Identity card selected'
-                            : 'No file selected',
-                        style: TextStyle(color: Colors.grey[600]),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ],
-                ),
-                if (_identityCardImage != null) ...[
-                  const SizedBox(height: 12),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(8),
-                    child: Image.file(
-                      _identityCardImage!,
-                      height: 120,
-                      width: double.infinity,
-                      fit: BoxFit.cover,
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ),
-      ],
     );
   }
 

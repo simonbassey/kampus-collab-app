@@ -2,6 +2,7 @@ class StudentProfileModel {
   final int? id;
   final String? userId;
   final String? fullName;
+  final String? username;
   final String email;
   final String? profilePhotoUrl;
   final String? shortBio;
@@ -23,6 +24,7 @@ class StudentProfileModel {
     this.id,
     this.userId,
     this.fullName,
+    this.username,
     this.email = '',
     this.profilePhotoUrl,
     this.shortBio,
@@ -47,6 +49,7 @@ class StudentProfileModel {
       id: json['id'],
       userId: json['userId'],
       fullName: json['fullName'],
+      username: json['username'],
       email: json['email'] ?? '',
       profilePhotoUrl: json['profilePhotoUrl'],
       shortBio: json['shortBio'],
@@ -72,6 +75,29 @@ class StudentProfileModel {
               : null,
     );
   }
+
+  StudentProfileModel copyWith({String? username}) => StudentProfileModel(
+    id: id,
+    userId: userId,
+    fullName: fullName,
+    username: username ?? this.username,
+    email: email,
+    profilePhotoUrl: profilePhotoUrl,
+    shortBio: shortBio,
+    academicDetails: academicDetails,
+    followerCount: followerCount,
+    followingCount: followingCount,
+    postCount: postCount,
+    institutionId: institutionId,
+    identityCardBase64: identityCardBase64,
+    identityNumber: identityNumber,
+    departmentOrProgramId: departmentOrProgramId,
+    facultyId: facultyId,
+    yearOfStudy: yearOfStudy,
+    completionPercentage: completionPercentage,
+    createdAt: createdAt,
+    lastUpdatedAt: lastUpdatedAt,
+  );
 
   // For update requests using the legacy API
   Map<String, dynamic> toUpdateJson() {

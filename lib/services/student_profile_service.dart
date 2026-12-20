@@ -13,6 +13,44 @@ class StudentProfileService {
     return prefs.getString('auth_token');
   }
 
+  String _responseError(http.Response response) {
+    var message = response.body.trim();
+    try {
+      final body = jsonDecode(message);
+      if (body is Map<String, dynamic>) {
+        message = (body['message'] ?? body['title'] ?? body['detail'] ?? message).toString();
+        if (body['errors'] != null) message = '$message (${body['errors']})';
+      }
+    } catch (_) {}
+    if (message.isEmpty) message = 'No error message returned by server';
+    return 'HTTP ${response.statusCode}: $message';
+  }
+
+  Future<void> setUsername(String username) async {
+    final token = await getAuthToken();
+    if (token == null || token.isEmpty) {
+      throw Exception('Authentication token not found');
+    }
+    final url = ApiConstants.setUsername.replaceFirst(
+      '{username}',
+      Uri.encodeComponent(username.trim()),
+    );
+    final response = await http.post(
+      Uri.parse(url),
+      headers: {'Authorization': 'Bearer $token'},
+    );
+    print('POST $url => ${response.statusCode}: ${response.body}');
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw Exception(_responseError(response));
+    }
+    if (response.body.isNotEmpty) {
+      final body = jsonDecode(response.body);
+      if (body is Map<String, dynamic> && body['success'] == false) {
+        throw Exception(body['message'] ?? 'Username update failed');
+      }
+    }
+  }
+
   // Update profile using the new /api/profile/me endpoint
   Future<StudentProfileModel> updateUserProfile(
     Map<String, dynamic> profileData,
@@ -30,49 +68,8 @@ class StudentProfileService {
         'Authorization': 'Bearer $token',
       };
 
-      // First, check if the profile exists by making a GET request
-      final getApiUrl = '${ApiConstants.baseUrl}/api/profile/me';
-      print('Checking if profile exists: $getApiUrl');
-
-      print('REQUEST TYPE: GET - Checking if profile exists');
-      final getResponse = await http.get(
-        Uri.parse(getApiUrl),
-        headers: headers,
-      );
-
-      print('GET Profile Response Status Code: ${getResponse.statusCode}');
-      print('GET Profile Response Body: ${getResponse.body}');
-
-      if (getResponse.statusCode != 200) {
-        print(
-          'Warning: Profile may not exist yet - GET returned ${getResponse.statusCode}',
-        );
-      } else {
-        try {
-          if (getResponse.body.isEmpty) {
-            print('Warning: GET response body is empty');
-          } else {
-            final profileJson = jsonDecode(getResponse.body);
-            print('Current profile data: ${profileJson['data']}');
-          }
-        } catch (e) {
-          print('Error parsing GET response: $e');
-          print('GET Response body: ${getResponse.body}');
-        }
-      }
-
-      // Only use the known working endpoint
-      print('Using the correct profile endpoint: /api/profile/me');
-
-      // No need to test multiple endpoints anymore
-
-      // Now proceed with the update
-      final putApiUrl = '${ApiConstants.baseUrl}/api/profile/me';
-      print('Using update API URL: $putApiUrl');
-      print('Update headers: $headers');
-      print('Update body: ${jsonEncode(profileData)}');
-
-      print('REQUEST TYPE: PUT - Updating profile with provided data');
+      final putApiUrl = ApiConstants.getCurrentUserProfile;
+      print('PUT $putApiUrl payload: ${jsonEncode(profileData)}');
       final response = await http.put(
         Uri.parse(putApiUrl),
         headers: headers,
@@ -82,20 +79,22 @@ class StudentProfileService {
       print('Update API Response Status Code: ${response.statusCode}');
       print('Update API Response Body: ${response.body}');
 
-      if (response.statusCode == 200) {
+      if (response.statusCode >= 200 && response.statusCode < 300) {
         if (response.body.isNotEmpty) {
           try {
             final jsonResponse = jsonDecode(response.body);
-            if (jsonResponse['success'] == true &&
-                jsonResponse['data'] != null) {
-              return StudentProfileModel.fromJson(jsonResponse['data']);
-            } else {
-              // Handle success:false case
-              throw Exception(
-                'API returned success:false - ${jsonResponse['message']}',
-              );
+            if (jsonResponse is Map<String, dynamic>) {
+              if (jsonResponse['success'] == false) {
+                throw Exception(_responseError(response));
+              }
+              final data = jsonResponse['data'];
+              if (data is Map<String, dynamic>) {
+                return StudentProfileModel.fromJson(data);
+              }
             }
+            throw FormatException('Unexpected profile update response: ${response.body}');
           } catch (e) {
+            if (e.toString().contains('HTTP ${response.statusCode}:')) rethrow;
             print('Error parsing PUT response: $e');
             print('PUT Response body: ${response.body}');
             throw Exception('Failed to parse response: $e');
@@ -104,10 +103,10 @@ class StudentProfileService {
           throw Exception('Empty response received from server');
         }
       } else {
-        throw Exception('Failed to update profile: ${response.body}');
+        throw Exception(_responseError(response));
       }
-    } catch (e) {
-      print('Exception updating profile: $e');
+    } catch (e, stackTrace) {
+      print('Exception updating profile (PUT /api/profile/me): $e\n$stackTrace');
       rethrow;
     }
   }
@@ -324,12 +323,9 @@ class StudentProfileService {
   Future<StudentProfileModel> updateAcademicProfile({
     required int institutionId,
     required int departmentOrProgramId,
-    required int facultyOrDisciplineId,
     required int yearOfStudy,
   }) async {
-    print(
-      'Updating academic profile with data: institutionId=$institutionId, programId=$departmentOrProgramId, facultyId=$facultyOrDisciplineId, yearOfStudy=$yearOfStudy',
-    );
+    print('Updating academic profile with data: institutionId=$institutionId, programId=$departmentOrProgramId, yearOfStudy=$yearOfStudy');
 
     try {
       final token = await getAuthToken();
@@ -340,7 +336,6 @@ class StudentProfileService {
       final Map<String, dynamic> requestBody = {
         'institutionId': institutionId,
         'departmentOrProgramId': departmentOrProgramId,
-        'facultyOrDisciplineId': facultyOrDisciplineId,
         'yearOfStudy': yearOfStudy,
       };
 
@@ -367,45 +362,16 @@ class StudentProfileService {
           response.statusCode == 200 ||
           response.statusCode == 201) {
         print('Academic profile created successfully');
-        // Fetch the updated profile to return
-        final updatedProfile = await getCurrentUserProfile();
-        return updatedProfile;
-      } else if (response.statusCode == 400) {
-        // Bad Request - validation error
+        // The write succeeded. A profile refresh is best-effort so a transient
+        // GET failure cannot make the user repeat an already-applied update.
         try {
-          if (response.body.isNotEmpty) {
-            final errorData = jsonDecode(response.body);
-            String errorMessage = errorData['title'] ?? 'Validation error';
-            if (errorData['detail'] != null) {
-              errorMessage += ': ${errorData['detail']}';
-            }
-            throw Exception(errorMessage);
-          } else {
-            throw Exception('Bad request - Invalid data provided');
-          }
-        } catch (e) {
-          print('Error parsing 400 error response: $e');
-          throw Exception('Bad request: ${response.body}');
+          return await getCurrentUserProfile();
+        } catch (e, stackTrace) {
+          print('Academic update succeeded but profile refresh failed: $e\n$stackTrace');
+          return StudentProfileModel();
         }
       } else {
-        // Other errors
-        String errorMessage;
-        switch (response.statusCode) {
-          case 404:
-            errorMessage =
-                'Endpoint not found - Please check API configuration';
-            break;
-          case 401:
-            errorMessage = 'Authentication error - Please log in again';
-            break;
-          case 500:
-            errorMessage = 'Server error - Please try again later';
-            break;
-          default:
-            errorMessage =
-                'Failed to create academic profile (${response.statusCode})';
-        }
-        throw Exception('$errorMessage: ${response.body}');
+        throw Exception(_responseError(response));
       }
     } catch (e) {
       print('Exception updating academic profile: $e');
