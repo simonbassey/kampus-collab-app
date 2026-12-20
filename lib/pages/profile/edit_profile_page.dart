@@ -1,11 +1,10 @@
-import 'dart:convert';
-import 'dart:io';
-import 'dart:typed_data';
+﻿import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../controllers/student_profile_controller.dart';
 import '../../utils/error_message_helper.dart';
+import '../../utils/profile_image_provider.dart';
 
 class EditProfilePage extends StatefulWidget {
   const EditProfilePage({super.key});
@@ -580,11 +579,9 @@ class _EditProfilePageState extends State<EditProfilePage> {
                           image: FileImage(_profileImage!),
                           fit: BoxFit.cover,
                         )
-                        : profile?.profilePhotoUrl != null
+                        : buildProfileImageProvider(profile?.profilePhotoUrl) != null
                         ? DecorationImage(
-                          image: MemoryImage(
-                            _convertBase64ToImage(profile.profilePhotoUrl!),
-                          ),
+                          image: buildProfileImageProvider(profile?.profilePhotoUrl)!,
                           fit: BoxFit.cover,
                         )
                         : null,
@@ -623,8 +620,5 @@ class _EditProfilePageState extends State<EditProfilePage> {
     );
   }
 
-  // Helper method to convert base64 string to image bytes
-  Uint8List _convertBase64ToImage(String base64String) {
-    return base64Decode(base64String);
-  }
 }
+

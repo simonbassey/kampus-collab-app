@@ -1,11 +1,10 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 import 'package:get/get.dart';
-import 'dart:convert';
-import 'dart:typed_data';
 import '../../controllers/student_profile_controller.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import '../../widgets/profile_photo_viewer.dart';
 import '../../models/post_model.dart';
+import '../../utils/profile_image_provider.dart';
 
 class ViewProfilePage extends StatefulWidget {
   final String userId;
@@ -240,14 +239,7 @@ class _ViewProfilePageState extends State<ViewProfilePage>
                                     ?.profilePhotoUrl !=
                                 null
                         ? DecorationImage(
-                          image: MemoryImage(
-                            _convertBase64ToImage(
-                              _profileController!
-                                  .studentProfile
-                                  .value!
-                                  .profilePhotoUrl!,
-                            ),
-                          ),
+                          image: buildProfileImageProvider(_profileController!.studentProfile.value!.profilePhotoUrl)!,
                           fit: BoxFit.cover,
                         )
                         : widget.userAvatar.isNotEmpty
@@ -309,24 +301,15 @@ class _ViewProfilePageState extends State<ViewProfilePage>
     );
   }
 
-  // Helper method to convert base64 string to image bytes
-  Uint8List _convertBase64ToImage(String base64String) {
-    return base64Decode(base64String);
-  }
-
   // Method to show expanded profile photo
   void _showExpandedProfilePhoto() {
     if (widget.isCurrentUser &&
         _profileController?.studentProfile.value?.profilePhotoUrl != null) {
-      // Show the profile photo from base64 data
-      final imageData = _convertBase64ToImage(
-        _profileController!.studentProfile.value!.profilePhotoUrl!,
-      );
       showDialog(
         context: context,
         builder:
             (context) =>
-                ProfilePhotoViewer(photoData: imageData, isAssetImage: false),
+                ProfilePhotoViewer(photoData: buildProfileImageProvider(_profileController!.studentProfile.value!.profilePhotoUrl), isAssetImage: false),
       );
     } else if (widget.userAvatar.isNotEmpty) {
       // For network images, we just show a larger version in a dialog
@@ -639,3 +622,4 @@ class _ViewProfilePageState extends State<ViewProfilePage>
     );
   }
 }
+

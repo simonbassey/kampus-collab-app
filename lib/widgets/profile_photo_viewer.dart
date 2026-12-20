@@ -1,8 +1,7 @@
-import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
 class ProfilePhotoViewer extends StatelessWidget {
-  final dynamic photoData; // Can be Uint8List or String (asset path)
+  final dynamic photoData; // Can be an ImageProvider or String (asset path)
   final bool isAssetImage;
 
   const ProfilePhotoViewer({
@@ -39,7 +38,7 @@ class ProfilePhotoViewer extends StatelessWidget {
                             fit: BoxFit.cover,
                           )
                           : DecorationImage(
-                            image: MemoryImage(photoData as Uint8List),
+                            image: photoData as ImageProvider,
                             fit: BoxFit.cover,
                           ),
                 ),
