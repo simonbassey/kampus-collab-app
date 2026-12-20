@@ -1,11 +1,10 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 import 'package:get/get.dart';
-import 'dart:convert';
-import 'dart:typed_data'; // For Uint8List
 import '../../controllers/student_profile_controller.dart';
 import '../../models/student_profile_model.dart';
 import '../../services/project_creation_service.dart';
 import '../../widgets/post_creation_toolbar.dart';
+import '../../utils/profile_image_provider.dart';
 
 class CreateProjectPage extends StatefulWidget {
   const CreateProjectPage({Key? key}) : super(key: key);
@@ -632,22 +631,6 @@ class _CreateProjectPageState extends State<CreateProjectPage> {
     return '@user';
   }
 
-  // Convert base64 string to image bytes
-  Uint8List _convertBase64ToImage(String base64String) {
-    try {
-      // Remove any data URI prefix if present
-      String sanitizedBase64 = base64String;
-      if (base64String.contains(',')) {
-        sanitizedBase64 = base64String.split(',')[1];
-      }
-      return base64Decode(sanitizedBase64);
-    } catch (e) {
-      print('Error converting base64 to image: $e');
-      // Return a 1x1 transparent pixel as fallback
-      return Uint8List.fromList([0, 0, 0, 0]);
-    }
-  }
-
   void _submitProject() async {
     // Validate inputs
     if (_titleController.text.trim().isEmpty) {
@@ -795,12 +778,7 @@ class _CreateProjectPageState extends State<CreateProjectPage> {
                   // Get.to(() => const ProfilePage());
                 },
                 child: CircleAvatar(
-                  backgroundImage:
-                      profile?.profilePhotoUrl != null
-                          ? MemoryImage(
-                            _convertBase64ToImage(profile!.profilePhotoUrl!),
-                          )
-                          : null,
+                  backgroundImage: buildProfileImageProvider(profile?.profilePhotoUrl),
                   backgroundColor:
                       profile?.profilePhotoUrl == null
                           ? const Color(0xff5796FF).withOpacity(0.2)
@@ -1214,3 +1192,4 @@ class _CreateProjectPageState extends State<CreateProjectPage> {
     );
   }
 }
+

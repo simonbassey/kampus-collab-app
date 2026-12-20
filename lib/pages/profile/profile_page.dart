@@ -1,7 +1,5 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 import 'package:get/get.dart';
-import 'dart:convert';
-import 'dart:typed_data';
 import '../../controllers/student_profile_controller.dart';
 import '../../controllers/auth_controller.dart';
 import '../../controllers/post_controller.dart';
@@ -9,6 +7,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'edit_profile_page.dart';
 import '../../widgets/profile_photo_viewer.dart';
 import '../feed/post_components/post_base.dart';
+import '../../utils/profile_image_provider.dart';
 
 class ProfilePage extends StatefulWidget {
   const ProfilePage({super.key});
@@ -384,13 +383,9 @@ class _ProfilePageState extends State<ProfilePage>
                         width: 3,
                       ),
                       image:
-                          profile?.profilePhotoUrl != null
+                           buildProfileImageProvider(profile?.profilePhotoUrl) != null
                               ? DecorationImage(
-                                image: MemoryImage(
-                                  _convertBase64ToImage(
-                                    profile!.profilePhotoUrl!,
-                                  ),
-                                ),
+                                 image: buildProfileImageProvider(profile?.profilePhotoUrl)!,
                                 fit: BoxFit.cover,
                               )
                               : const DecorationImage(
@@ -471,21 +466,14 @@ class _ProfilePageState extends State<ProfilePage>
     });
   }
 
-  // Helper method to convert base64 string to image bytes
-  Uint8List _convertBase64ToImage(String base64String) {
-    return base64Decode(base64String);
-  }
-
   // Method to show expanded profile photo
   void _showExpandedProfilePhoto(dynamic profile) {
     if (profile?.profilePhotoUrl != null) {
-      // Show the profile photo from base64 data
-      final imageData = _convertBase64ToImage(profile.profilePhotoUrl!);
       showDialog(
         context: context,
         builder:
             (context) =>
-                ProfilePhotoViewer(photoData: imageData, isAssetImage: false),
+                ProfilePhotoViewer(photoData: buildProfileImageProvider(profile.profilePhotoUrl), isAssetImage: false),
       );
     } else {
       // Show the default avatar
@@ -967,3 +955,4 @@ class _ProfilePageState extends State<ProfilePage>
     );
   }
 }
+

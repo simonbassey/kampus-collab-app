@@ -1,18 +1,16 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 import 'package:get/get.dart';
-import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data'; // For Uint8List
 import 'package:image_picker/image_picker.dart';
 import '../../controllers/student_profile_controller.dart';
 import '../../controllers/post_controller.dart';
 import '../../services/post_creation_service.dart';
-import '../../services/supabase_storage_service.dart';
-import '../../services/supabase_service.dart';
+import '../../services/image_upload_service.dart';
 import '../profile/profile_page.dart';
 import '../../models/student_profile_model.dart';
 import '../../widgets/post_creation_toolbar.dart';
 import '../../utils/error_message_helper.dart';
+import '../../utils/profile_image_provider.dart';
 
 class CreatePostPage extends StatefulWidget {
   const CreatePostPage({Key? key}) : super(key: key);
@@ -26,7 +24,7 @@ class _CreatePostPageState extends State<CreatePostPage> {
   final StudentProfileController _profileController =
       Get.find<StudentProfileController>();
   final PostCreationService _postService = PostCreationService();
-  final SupabaseStorageService _storageService = SupabaseStorageService();
+  final ImageUploadService _imageUploadService = ImageUploadService();
   final ImagePicker _imagePicker = ImagePicker();
   String _visibility = 'Everyone';
   bool _isPosting = false;
@@ -721,22 +719,6 @@ class _CreatePostPageState extends State<CreatePostPage> {
     return '@user';
   }
 
-  // Convert base64 string to image bytes
-  Uint8List _convertBase64ToImage(String base64String) {
-    try {
-      // Remove any data URI prefix if present
-      String sanitizedBase64 = base64String;
-      if (base64String.contains(',')) {
-        sanitizedBase64 = base64String.split(',')[1];
-      }
-      return base64Decode(sanitizedBase64);
-    } catch (e) {
-      print('Error converting base64 to image: $e');
-      // Return a 1x1 transparent pixel as fallback
-      return Uint8List.fromList([0, 0, 0, 0]);
-    }
-  }
-
   void _submitPost() async {
     if (_postController.text.trim().isEmpty && _selectedImages.isEmpty) {
       // Don't allow empty posts without any content or images
@@ -757,18 +739,11 @@ class _CreatePostPageState extends State<CreatePostPage> {
     List<String> uploadedImageUrls = [];
 
     try {
-      // Upload images to Supabase BEFORE navigating (if any)
+      // Upload images through Core-Service before creating the post.
       if (_selectedImages.isNotEmpty) {
         print(
-          'CreatePostPage: Uploading ${_selectedImages.length} images to Supabase',
+          'CreatePostPage: Uploading ${_selectedImages.length} images to Core-Service',
         );
-
-        // Check if Supabase is initialized
-        if (!SupabaseService.isInitialized) {
-          throw Exception(
-            'Supabase is not initialized. Please configure Supabase in your app.',
-          );
-        }
 
         try {
           // Show in-place loading dialog on create post screen
@@ -816,9 +791,11 @@ class _CreatePostPageState extends State<CreatePostPage> {
             barrierDismissible: false,
           );
 
-          uploadedImageUrls = await _storageService.uploadPostImages(
-            _selectedImages,
-          );
+          for (final image in _selectedImages) {
+            uploadedImageUrls.add(
+              await _imageUploadService.upload(image, purpose: 'post'),
+            );
+          }
 
           print(
             'CreatePostPage: Successfully uploaded ${uploadedImageUrls.length} images',
@@ -832,7 +809,7 @@ class _CreatePostPageState extends State<CreatePostPage> {
           if (Get.isDialogOpen ?? false) {
             Get.back();
           }
-          throw Exception('Failed to upload images: $e');
+          rethrow;
         }
       }
 
@@ -916,16 +893,6 @@ class _CreatePostPageState extends State<CreatePostPage> {
         Get.back();
       }
       Get.closeCurrentSnackbar();
-
-      // If images were uploaded but post creation failed, clean up
-      if (uploadedImageUrls.isNotEmpty) {
-        print('CreatePostPage: Cleaning up uploaded images due to error');
-        try {
-          await _storageService.deletePostImages(uploadedImageUrls);
-        } catch (cleanupError) {
-          print('CreatePostPage: Error cleaning up images: $cleanupError');
-        }
-      }
 
       // Clean error message before showing to user
       String cleanError = ErrorMessageHelper.cleanErrorMessage(e.toString());
@@ -1027,12 +994,7 @@ class _CreatePostPageState extends State<CreatePostPage> {
                   Get.to(() => const ProfilePage());
                 },
                 child: CircleAvatar(
-                  backgroundImage:
-                      profile?.profilePhotoUrl != null
-                          ? MemoryImage(
-                            _convertBase64ToImage(profile!.profilePhotoUrl!),
-                          )
-                          : null,
+                  backgroundImage: buildProfileImageProvider(profile?.profilePhotoUrl),
                   backgroundColor:
                       profile?.profilePhotoUrl == null
                           ? Color(0xff5796FF).withValues(alpha: 0.2)
@@ -1136,3 +1098,4 @@ class _CreatePostPageState extends State<CreatePostPage> {
     );
   }
 }
+

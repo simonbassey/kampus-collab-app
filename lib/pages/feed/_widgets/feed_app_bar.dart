@@ -1,9 +1,8 @@
-import 'dart:convert';
-import 'dart:typed_data';
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:get/get.dart';
 import '../../../controllers/student_profile_controller.dart';
+import '../../../utils/profile_image_provider.dart';
 
 class FeedAppBar extends StatelessWidget {
   final VoidCallback? onNotificationsTap;
@@ -56,15 +55,8 @@ class FeedAppBar extends StatelessWidget {
                         ImageProvider? profileImageProvider;
                         if (hasValidProfilePicture) {
                           try {
-                            final String base64String =
-                                profileController
-                                    .studentProfile
-                                    .value!
-                                    .profilePhotoUrl!;
-                            final Uint8List imageBytes = base64Decode(
-                              base64String,
-                            );
-                            profileImageProvider = MemoryImage(imageBytes);
+                            profileImageProvider =
+                                buildProfileImageProvider(profileController.studentProfile.value!.profilePhotoUrl);
                           } catch (e) {
                             // If decoding fails, we'll show the fallback icon
                             print('Error decoding profile image: $e');
@@ -167,3 +159,4 @@ class FeedAppBar extends StatelessWidget {
     );
   }
 }
+

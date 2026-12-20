@@ -3,19 +3,9 @@ import 'package:get/get.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'routes/app_pages.dart';
 import 'bindings/app_binding.dart';
-import 'services/supabase_service.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-
-  // Initialize Supabase
-  try {
-    await SupabaseService.initialize();
-    print('Main: Supabase initialized successfully');
-  } catch (e) {
-    print('Main: Supabase initialization error: $e');
-    print('Main: Continuing without Supabase - image uploads will not work');
-  }
 
   runApp(const MyApp());
 }
