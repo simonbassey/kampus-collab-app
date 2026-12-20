@@ -76,7 +76,7 @@ class StudentProfileModel {
     );
   }
 
-  StudentProfileModel copyWith({String? username}) => StudentProfileModel(
+  StudentProfileModel copyWith({String? username, int? followingCount}) => StudentProfileModel(
     id: id,
     userId: userId,
     fullName: fullName,
@@ -86,7 +86,7 @@ class StudentProfileModel {
     shortBio: shortBio,
     academicDetails: academicDetails,
     followerCount: followerCount,
-    followingCount: followingCount,
+    followingCount: followingCount ?? this.followingCount,
     postCount: postCount,
     institutionId: institutionId,
     identityCardBase64: identityCardBase64,

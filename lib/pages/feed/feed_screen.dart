@@ -20,6 +20,7 @@ class FeedScreen extends StatefulWidget {
 
 class _FeedScreenState extends State<FeedScreen>
     with SingleTickerProviderStateMixin {
+  final ScrollController _feedScrollController = ScrollController();
   // Use GetX controller for posts
   late PostController _postController;
 
@@ -54,6 +55,7 @@ class _FeedScreenState extends State<FeedScreen>
   @override
   void initState() {
     super.initState();
+    _feedScrollController.addListener(_onFeedScroll);
 
     // Initialize post controller
     _postController = Get.put(PostController());
@@ -80,16 +82,25 @@ class _FeedScreenState extends State<FeedScreen>
 
   @override
   void dispose() {
+    _feedScrollController.removeListener(_onFeedScroll);
+    _feedScrollController.dispose();
     _arrowAnimationController.dispose();
     super.dispose();
   }
 
   Future<void> _loadPosts() async {
-    await _postController.loadPosts();
+    await _postController.loadFeed(refresh: true);
   }
 
   Future<void> _refreshPosts() async {
-    await _postController.loadPosts();
+    await _postController.loadFeed(refresh: true, showLoading: false);
+  }
+
+  void _onFeedScroll() {
+    if (!_feedScrollController.hasClients) return;
+    if (_feedScrollController.position.extentAfter < 400) {
+      _postController.loadFeed(showLoading: false);
+    }
   }
 
   Widget _buildPostByType(PostModel post) {
@@ -288,9 +299,10 @@ class _FeedScreenState extends State<FeedScreen>
 
                   // Posts list with strategically placed SchoolPeopleSection
                   return ListView.builder(
+                    controller: _feedScrollController,
                     itemCount:
                         _posts.length +
-                        2, // +2 for SchoolPeopleSection and bottom padding
+                        3, // +3 for SchoolPeopleSection, footer, and bottom padding
                     itemBuilder: (context, index) {
                       final schoolPeoplePosition =
                           _getSchoolPeopleSectionPosition();
@@ -302,6 +314,21 @@ class _FeedScreenState extends State<FeedScreen>
 
                       // Bottom padding at the end
                       if (index == _posts.length + 1) {
+                        return Obx(() => _postController.isLoadingMore.value
+                            ? const Padding(
+                                padding: EdgeInsets.symmetric(vertical: 12),
+                                child: Center(
+                                  child: SizedBox(
+                                    width: 18,
+                                    height: 18,
+                                    child: CircularProgressIndicator(strokeWidth: 2),
+                                  ),
+                                ),
+                              )
+                            : const SizedBox.shrink());
+                      }
+
+                      if (index == _posts.length + 2) {
                         return const SizedBox(height: 40);
                       }
 

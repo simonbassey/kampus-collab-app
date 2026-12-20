@@ -11,6 +11,42 @@ class PostController extends GetxController {
   RxBool isLoading = false.obs;
   RxBool isLoadingUserPosts = false.obs;
   RxString error = ''.obs;
+  static const int feedPageSize = 20;
+  int feedPage = 0;
+  bool hasMore = true;
+  RxBool isLoadingMore = false.obs;
+
+  Future<void> loadFeed({bool refresh = false, bool showLoading = true}) async {
+    if (isLoading.value || isLoadingMore.value) return;
+    if (!refresh && !hasMore && posts.isNotEmpty) return;
+
+    final requestedPage = refresh ? 0 : (posts.isEmpty ? 0 : feedPage + 1);
+    if (requestedPage == 0 && showLoading && posts.isEmpty) {
+      isLoading.value = true;
+    } else {
+      isLoadingMore.value = true;
+    }
+    error.value = '';
+    try {
+      final result = await _postService.getFeed(
+        page: requestedPage,
+        pageSize: feedPageSize,
+      );
+      if (refresh || requestedPage == 0) {
+        posts.assignAll(result.posts);
+      } else {
+        posts.addAll(result.posts);
+      }
+      feedPage = requestedPage;
+      hasMore = result.hasMore;
+    } catch (e) {
+      error.value = 'API error: $e';
+      print('PostController: Error loading feed: $e');
+    } finally {
+      isLoading.value = false;
+      isLoadingMore.value = false;
+    }
+  }
 
   // Load all posts
   Future<void> loadPosts({bool showLoading = true}) async {
@@ -109,8 +145,10 @@ class PostController extends GetxController {
         postType: postType,
       );
 
-      // Add to existing posts at the beginning
-      posts.insert(0, newPost);
+      // Clear the create request's loading flag so loadFeed can start its refresh.
+      isLoading.value = false;
+      // Refresh page zero so the global feed ordering and pagination stay valid.
+      await loadFeed(refresh: true, showLoading: false);
 
       return newPost;
     } catch (e) {

@@ -26,6 +26,57 @@ class StudentProfileService {
     return 'HTTP ${response.statusCode}: $message';
   }
 
+  Future<bool> followUser(String userId) async {
+    final url = ApiConstants.followUser.replaceFirst(
+      '{userId}',
+      Uri.encodeComponent(userId),
+    );
+    final response = await http.post(
+      Uri.parse(url),
+      headers: await _authHeaders(),
+    );
+    return _isSuccessfulFollowResponse(response);
+  }
+
+  Future<bool> unfollowUser(String userId) async {
+    final url = ApiConstants.unfollowUser.replaceFirst(
+      '{userId}',
+      Uri.encodeComponent(userId),
+    );
+    final response = await http.delete(
+      Uri.parse(url),
+      headers: await _authHeaders(),
+    );
+    return _isSuccessfulFollowResponse(response);
+  }
+
+  Future<Map<String, String>> _authHeaders() async {
+    final token = await getAuthToken();
+    if (token == null || token.isEmpty) {
+      throw Exception('Authentication token not found');
+    }
+    return {
+      'Accept': 'application/json',
+      'Authorization': 'Bearer $token',
+    };
+  }
+
+  bool _isSuccessfulFollowResponse(http.Response response) {
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw Exception(_responseError(response));
+    }
+    if (response.body.isEmpty) return true;
+    try {
+      final body = jsonDecode(response.body);
+      if (body is Map<String, dynamic> && body['success'] == false) {
+        throw Exception(body['message'] ?? 'Follow request failed');
+      }
+    } on FormatException {
+      // Some successful endpoints return plain text or an empty body.
+    }
+    return true;
+  }
+
   Future<void> setUsername(String username) async {
     final token = await getAuthToken();
     if (token == null || token.isEmpty) {

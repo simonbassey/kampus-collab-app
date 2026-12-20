@@ -883,7 +883,7 @@ class _CreatePostPageState extends State<CreatePostPage> {
       // Reload posts on the feed (silently, without showing skeleton loader)
       try {
         final postController = Get.find<PostController>();
-        await postController.loadPosts(showLoading: false);
+        await postController.loadFeed(refresh: true, showLoading: false);
       } catch (e) {
         print('Error reloading posts: $e');
       }

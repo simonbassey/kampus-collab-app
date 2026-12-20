@@ -56,6 +56,8 @@ class _ViewProfilePageState extends State<ViewProfilePage>
   String userBio = '';
   int followerCount = 0;
   int followingCount = 0;
+  bool _isFollowing = false;
+  bool _isFollowLoading = false;
 
   @override
   void initState() {
@@ -121,6 +123,34 @@ class _ViewProfilePageState extends State<ViewProfilePage>
       followerCount = 0; // Default to 0 until API provides real data
       followingCount = 0; // Default to 0 until API provides real data
     });
+  }
+
+  Future<void> _toggleFollow() async {
+    if (_isFollowLoading || widget.isCurrentUser) return;
+    setState(() => _isFollowLoading = true);
+    final wasFollowing = _isFollowing;
+    final controller = Get.find<StudentProfileController>();
+    final succeeded = wasFollowing
+        ? await controller.unfollowUser(widget.userId)
+        : await controller.followUser(widget.userId);
+    if (!mounted) return;
+    setState(() {
+      _isFollowLoading = false;
+      if (succeeded) {
+        _isFollowing = !wasFollowing;
+        final updatedCount = followerCount + (wasFollowing ? -1 : 1);
+        followerCount = updatedCount < 0 ? 0 : updatedCount;
+      }
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          succeeded
+              ? (wasFollowing ? 'Unfollowed $userName' : 'Following $userName')
+              : 'Could not update follow status. Please try again.',
+        ),
+      ),
+    );
   }
 
   @override
@@ -297,6 +327,19 @@ class _ViewProfilePageState extends State<ViewProfilePage>
           ),
           textAlign: TextAlign.center,
         ),
+        if (!widget.isCurrentUser) ...[
+          const SizedBox(height: 16),
+          OutlinedButton(
+            onPressed: _isFollowLoading ? null : _toggleFollow,
+            child: _isFollowLoading
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : Text(_isFollowing ? 'Unfollow' : 'Follow'),
+          ),
+        ],
       ],
     );
   }

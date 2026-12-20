@@ -10,6 +10,36 @@ class PostService {
   final ApiService _apiService = ApiService();
   final AuthService _authService = AuthService();
 
+  /// Fetch one page of the global feed.
+  Future<({List<PostModel> posts, bool hasMore})> getFeed({
+    int page = 0,
+    int pageSize = 20,
+  }) async {
+    try {
+      final response = await _apiService.get(
+        '/api/posts/feed?page=$page&pageSize=$pageSize',
+      );
+      if (response.statusCode == 200) {
+        final dynamic data = json.decode(response.body);
+        if (data is Map && data['posts'] is List) {
+          final posts = (data['posts'] as List)
+              .map((item) => PostModel.fromJson(item))
+              .toList();
+          return (posts: posts, hasMore: data['hasMore'] == true);
+        }
+        throw const FormatException('Invalid feed response');
+      }
+      if (response.statusCode == 401) {
+        _handleUnauthorized();
+        throw Exception('Session expired. Please log in again.');
+      }
+      throw Exception('Failed to load feed: ${response.statusCode}');
+    } catch (e) {
+      print('Error getting feed: $e');
+      rethrow;
+    }
+  }
+
   // Get all posts - handle paginated API response
   Future<List<PostModel>> getPosts({int page = 0, int pageSize = 20}) async {
     try {
