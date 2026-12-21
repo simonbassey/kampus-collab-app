@@ -164,9 +164,9 @@ class SignupScreen extends StatelessWidget {
                     ),
                   ),
                   GestureDetector(
-                    onTap: () => Get.toNamed('/login'),
+                    onTap: () => Get.offNamed('/login'),
                     child: Text(
-                      'Log in',
+                      'Sign in',
                       style: TextStyle(
                         fontSize: 14,
                         fontWeight: FontWeight.w600,

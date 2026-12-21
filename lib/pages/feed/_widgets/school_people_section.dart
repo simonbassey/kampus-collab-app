@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:get/get.dart';
 import 'dart:ui';
+import '../../../controllers/student_profile_controller.dart';
 import '../../../models/school_person_model.dart';
 import '../../../widgets/safe_svg.dart';
 import '../../profile/view_profile_page.dart';
@@ -15,6 +17,7 @@ class SchoolPeopleSection extends StatefulWidget {
 class _SchoolPeopleSectionState extends State<SchoolPeopleSection> {
   List<SchoolPersonModel> _people = [];
   bool _isLoading = false;
+  final Set<String> _updatingFollowIds = <String>{};
 
   @override
   void initState() {
@@ -51,18 +54,28 @@ class _SchoolPeopleSectionState extends State<SchoolPeopleSection> {
     });
   }
 
-  void _toggleFollow(int index) {
+  Future<void> _toggleFollow(int index) async {
+    final person = _people[index];
+    if (_updatingFollowIds.contains(person.id)) return;
+    setState(() => _updatingFollowIds.add(person.id));
+    final controller = Get.find<StudentProfileController>();
+    final wasFollowing = person.isFollowing;
+    final succeeded = wasFollowing
+        ? await controller.unfollowUser(person.id)
+        : await controller.followUser(person.id);
+    if (!mounted) return;
     setState(() {
-      _people[index].isFollowing = !_people[index].isFollowing;
+      _updatingFollowIds.remove(person.id);
+      if (succeeded) person.isFollowing = !wasFollowing;
     });
-
-    // In a real app, send a request to follow/unfollow API
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          _people[index].isFollowing
-              ? 'You are now following ${_people[index].name}'
-              : 'You unfollowed ${_people[index].name}',
+          succeeded
+              ? (wasFollowing
+                  ? 'You unfollowed ${person.name}'
+                  : 'You are now following ${person.name}')
+              : 'Could not update follow status. Please try again.',
         ),
         duration: const Duration(seconds: 2),
       ),
@@ -240,7 +253,9 @@ class _SchoolPeopleSectionState extends State<SchoolPeopleSection> {
                 SizedBox(
                   width: double.infinity,
                   child: ElevatedButton(
-                    onPressed: () => _toggleFollow(index),
+                    onPressed: _updatingFollowIds.contains(person.id)
+                        ? null
+                        : () => _toggleFollow(index),
                     style: ElevatedButton.styleFrom(
                       elevation: 0,
                       foregroundColor: Colors.white,
@@ -250,8 +265,17 @@ class _SchoolPeopleSectionState extends State<SchoolPeopleSection> {
                         borderRadius: BorderRadius.circular(50),
                       ),
                     ),
-                    child: Text(
-                      person.isFollowing ? 'Following' : 'Follow',
+                    child: _updatingFollowIds.contains(person.id)
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : Text(
+                      person.isFollowing ? 'Unfollow' : 'Follow',
                       style: TextStyle(
                         fontFamily: 'Montserrat',
                         fontWeight: FontWeight.w600,

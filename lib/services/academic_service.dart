@@ -73,7 +73,7 @@ class AcademicService implements AcademicCatalogDataSource {
       print('Institutions API Response Status: ${response.statusCode}');
       print('Institutions API Response Body: ${response.body}');
 
-      if (response.statusCode == 200) {
+      if (ApiConstants.isSuccessfulStatusCode(response.statusCode)) {
         try {
           if (response.body.isEmpty) {
             throw Exception('Empty response received from server');
@@ -145,7 +145,7 @@ class AcademicService implements AcademicCatalogDataSource {
       print('Faculties API Response Status: ${response.statusCode}');
       print('Faculties API Response Body: ${response.body}');
 
-      if (response.statusCode == 200) {
+      if (ApiConstants.isSuccessfulStatusCode(response.statusCode)) {
         try {
           if (response.body.isEmpty) {
             throw Exception('Empty response received from server');
@@ -212,7 +212,7 @@ class AcademicService implements AcademicCatalogDataSource {
       print('Programs API Response Status: ${response.statusCode}');
       print('Programs API Response Body: ${response.body}');
 
-      if (response.statusCode == 200) {
+      if (ApiConstants.isSuccessfulStatusCode(response.statusCode)) {
         try {
           if (response.body.isEmpty) {
             throw Exception('Empty response received from server');
@@ -273,7 +273,7 @@ class AcademicService implements AcademicCatalogDataSource {
       print('Programs API Response Status: ${response.statusCode}');
       print('Programs API Response Body: ${response.body}');
 
-      if (response.statusCode == 200) {
+      if (ApiConstants.isSuccessfulStatusCode(response.statusCode)) {
         try {
           if (response.body.isEmpty) {
             throw Exception('Empty response received from server');
@@ -350,7 +350,7 @@ class AcademicService implements AcademicCatalogDataSource {
       print('Create Institution Response Status: ${response.statusCode}');
       print('Create Institution Response Body: ${response.body}');
 
-      if (response.statusCode == 200 || response.statusCode == 201) {
+      if (ApiConstants.isSuccessfulStatusCode(response.statusCode)) {
         final responseData = json.decode(response.body);
 
         // Handle different response formats
@@ -394,7 +394,7 @@ class AcademicService implements AcademicCatalogDataSource {
       print('Create Faculty Response Status: ${response.statusCode}');
       print('Create Faculty Response Body: ${response.body}');
 
-      if (response.statusCode == 200 || response.statusCode == 201) {
+      if (ApiConstants.isSuccessfulStatusCode(response.statusCode)) {
         final responseData = json.decode(response.body);
 
         // Handle different response formats
@@ -442,7 +442,7 @@ class AcademicService implements AcademicCatalogDataSource {
       print('Create Program Response Status: ${response.statusCode}');
       print('Create Program Response Body: ${response.body}');
 
-      if (response.statusCode == 200 || response.statusCode == 201) {
+      if (ApiConstants.isSuccessfulStatusCode(response.statusCode)) {
         final responseData = json.decode(response.body);
 
         // Handle different response formats

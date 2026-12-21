@@ -60,7 +60,7 @@ class ProjectCreationService {
     print('POST create project status: ${response.statusCode}');
     print('POST create project response: ${response.body}');
 
-    if (response.statusCode == 200 || response.statusCode == 201) {
+    if (ApiConstants.isSuccessfulStatusCode(response.statusCode)) {
       final responseData = jsonDecode(response.body);
       return responseData;
     } else {

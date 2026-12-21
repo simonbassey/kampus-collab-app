@@ -16,6 +16,37 @@ class StudentProfileController extends GetxController {
   RxBool isSaving = false.obs;
   RxString error = ''.obs;
 
+  Future<bool> followUser(String userId) async {
+    try {
+      await _profileService.followUser(userId);
+      _adjustFollowingCount(1);
+      return true;
+    } catch (e) {
+      print('Error following user $userId: $e');
+      return false;
+    }
+  }
+
+  Future<bool> unfollowUser(String userId) async {
+    try {
+      await _profileService.unfollowUser(userId);
+      _adjustFollowingCount(-1);
+      return true;
+    } catch (e) {
+      print('Error unfollowing user $userId: $e');
+      return false;
+    }
+  }
+
+  void _adjustFollowingCount(int change) {
+    final profile = studentProfile.value;
+    if (profile == null) return;
+    final updatedCount = profile.followingCount + change;
+    studentProfile.value = profile.copyWith(
+      followingCount: updatedCount < 0 ? 0 : updatedCount,
+    );
+  }
+
   @override
   void onInit() {
     super.onInit();

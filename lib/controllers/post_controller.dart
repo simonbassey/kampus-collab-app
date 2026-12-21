@@ -11,6 +11,53 @@ class PostController extends GetxController {
   RxBool isLoading = false.obs;
   RxBool isLoadingUserPosts = false.obs;
   RxString error = ''.obs;
+  static const int feedPageSize = 20;
+  int feedPage = 0;
+  bool hasMore = true;
+  RxBool isLoadingMore = false.obs;
+  final Map<String, PostModel> _locallyInsertedPosts = <String, PostModel>{};
+
+  Future<void> loadFeed({bool refresh = false, bool showLoading = true}) async {
+    if (isLoading.value || isLoadingMore.value) return;
+    if (!refresh && !hasMore && posts.isNotEmpty) return;
+
+    final requestedPage = refresh ? 0 : (posts.isEmpty ? 0 : feedPage + 1);
+    if (requestedPage == 0 && showLoading && posts.isEmpty) {
+      isLoading.value = true;
+    } else {
+      isLoadingMore.value = true;
+    }
+    error.value = '';
+    try {
+      final result = await _postService.getFeed(
+        page: requestedPage,
+        pageSize: feedPageSize,
+      );
+      if (refresh || requestedPage == 0) {
+        final serverIds = result.posts.map((post) => post.id).toSet();
+        _locallyInsertedPosts.removeWhere((id, _) => serverIds.contains(id));
+        posts.assignAll([..._locallyInsertedPosts.values, ...result.posts]);
+      } else {
+        final existingIds = posts.map((post) => post.id).toSet();
+        posts.addAll(result.posts.where((post) => !existingIds.contains(post.id)));
+      }
+      feedPage = requestedPage;
+      hasMore = result.hasMore;
+    } catch (e) {
+      error.value = 'API error: $e';
+      print('PostController: Error loading feed: $e');
+    } finally {
+      isLoading.value = false;
+      isLoadingMore.value = false;
+    }
+  }
+
+  void insertCreatedPost(PostModel post) {
+    _locallyInsertedPosts[post.id] = post;
+    final existingIndex = posts.indexWhere((item) => item.id == post.id);
+    if (existingIndex != -1) posts.removeAt(existingIndex);
+    posts.insert(0, post);
+  }
 
   // Load all posts
   Future<void> loadPosts({bool showLoading = true}) async {
@@ -109,8 +156,7 @@ class PostController extends GetxController {
         postType: postType,
       );
 
-      // Add to existing posts at the beginning
-      posts.insert(0, newPost);
+      insertCreatedPost(newPost);
 
       return newPost;
     } catch (e) {

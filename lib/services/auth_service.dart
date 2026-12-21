@@ -63,7 +63,7 @@ class AuthService {
       print('Login Response Status: ${response.statusCode}');
       print('Login Response Body: ${response.body}');
 
-      if (response.statusCode == 200) {
+      if (ApiConstants.isSuccessfulStatusCode(response.statusCode)) {
         try {
           if (response.body.isEmpty) {
             return {
@@ -229,7 +229,7 @@ class AuthService {
         print('Initiate Signup Response Status: ${response.statusCode}');
         print('Initiate Signup Response Body: ${response.body}');
 
-        if (response.statusCode == 200 || response.statusCode == 201) {
+        if (ApiConstants.isSuccessfulStatusCode(response.statusCode)) {
           try {
             if (response.body.isEmpty) {
               return {
@@ -341,7 +341,7 @@ class AuthService {
       print('Complete Signup Response Status: ${response.statusCode}');
       print('Complete Signup Response Body: ${response.body}');
 
-      if (response.statusCode == 200) {
+      if (ApiConstants.isSuccessfulStatusCode(response.statusCode)) {
         try {
           if (response.body.isEmpty) {
             return {
@@ -398,7 +398,7 @@ class AuthService {
         headers: {'Content-Type': 'application/json'},
       );
 
-      if (response.statusCode == 200) {
+      if (ApiConstants.isSuccessfulStatusCode(response.statusCode)) {
         final responseData = jsonDecode(response.body);
         return {
           'success': true,
@@ -430,7 +430,7 @@ class AuthService {
         body: jsonEncode({'email': email, 'otpCode': otpCode}),
       );
 
-      if (response.statusCode == 200) {
+      if (ApiConstants.isSuccessfulStatusCode(response.statusCode)) {
         final responseData = jsonDecode(response.body);
         return {
           'success': true,
@@ -481,7 +481,8 @@ class AuthService {
           'exists': true,
           'message': 'Email is already registered',
         };
-      } else if (response.statusCode == 200 || response.statusCode == 404) {
+      } else if (ApiConstants.isSuccessfulStatusCode(response.statusCode) ||
+          response.statusCode == 404) {
         // Email doesn't exist or is available
         return {
           'success': true,

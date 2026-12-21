@@ -1,4 +1,5 @@
 import 'dart:convert';
+import '../constants/api.dart';
 import '../services/api_service.dart';
 
 class CommentService {
@@ -9,7 +10,7 @@ class CommentService {
     try {
       final response = await _apiService.get('/api/posts/$postId/comments');
       
-      if (response.statusCode == 200) {
+      if (ApiConstants.isSuccessfulStatusCode(response.statusCode)) {
         final data = json.decode(response.body);
         
         if (data['data'] is List) {
@@ -43,7 +44,7 @@ class CommentService {
         body,
       );
       
-      if (response.statusCode == 200) {
+      if (ApiConstants.isSuccessfulStatusCode(response.statusCode)) {
         final data = json.decode(response.body);
         
         if (data['data'] != null) {
@@ -68,7 +69,7 @@ class CommentService {
         null,
       );
       
-      return response.statusCode == 200;
+      return ApiConstants.isSuccessfulStatusCode(response.statusCode);
     } catch (e) {
       print('Error liking comment: $e');
       return false;
@@ -80,7 +81,7 @@ class CommentService {
     try {
       final response = await _apiService.delete('/api/posts/$postId/comments/$commentId/like');
       
-      return response.statusCode == 200;
+      return ApiConstants.isSuccessfulStatusCode(response.statusCode);
     } catch (e) {
       print('Error unliking comment: $e');
       return false;
@@ -92,7 +93,7 @@ class CommentService {
     try {
       final response = await _apiService.delete('/api/posts/$postId/comments/$commentId');
       
-      return response.statusCode == 200;
+      return ApiConstants.isSuccessfulStatusCode(response.statusCode);
     } catch (e) {
       print('Error deleting comment: $e');
       return false;

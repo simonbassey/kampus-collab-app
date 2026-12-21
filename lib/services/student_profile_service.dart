@@ -26,6 +26,57 @@ class StudentProfileService {
     return 'HTTP ${response.statusCode}: $message';
   }
 
+  Future<bool> followUser(String userId) async {
+    final url = ApiConstants.followUser.replaceFirst(
+      '{userId}',
+      Uri.encodeComponent(userId),
+    );
+    final response = await http.post(
+      Uri.parse(url),
+      headers: await _authHeaders(),
+    );
+    return _isSuccessfulFollowResponse(response);
+  }
+
+  Future<bool> unfollowUser(String userId) async {
+    final url = ApiConstants.unfollowUser.replaceFirst(
+      '{userId}',
+      Uri.encodeComponent(userId),
+    );
+    final response = await http.delete(
+      Uri.parse(url),
+      headers: await _authHeaders(),
+    );
+    return _isSuccessfulFollowResponse(response);
+  }
+
+  Future<Map<String, String>> _authHeaders() async {
+    final token = await getAuthToken();
+    if (token == null || token.isEmpty) {
+      throw Exception('Authentication token not found');
+    }
+    return {
+      'Accept': 'application/json',
+      'Authorization': 'Bearer $token',
+    };
+  }
+
+  bool _isSuccessfulFollowResponse(http.Response response) {
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw Exception(_responseError(response));
+    }
+    if (response.body.isEmpty) return true;
+    try {
+      final body = jsonDecode(response.body);
+      if (body is Map<String, dynamic> && body['success'] == false) {
+        throw Exception(body['message'] ?? 'Follow request failed');
+      }
+    } on FormatException {
+      // Some successful endpoints return plain text or an empty body.
+    }
+    return true;
+  }
+
   Future<void> setUsername(String username) async {
     final token = await getAuthToken();
     if (token == null || token.isEmpty) {
@@ -124,7 +175,7 @@ class StudentProfileService {
       },
     );
 
-    if (response.statusCode == 200) {
+    if (ApiConstants.isSuccessfulStatusCode(response.statusCode)) {
       return StudentProfileModel.fromJson(jsonDecode(response.body));
     } else {
       throw Exception('Failed to load profile: ${response.body}');
@@ -156,7 +207,7 @@ class StudentProfileService {
       print('API Response Status Code: ${response.statusCode}');
       print('API Response Body Length: ${response.body.length}');
 
-      if (response.statusCode == 200) {
+      if (ApiConstants.isSuccessfulStatusCode(response.statusCode)) {
         if (response.body.isNotEmpty) {
           try {
             final jsonResponse = jsonDecode(response.body);
@@ -218,7 +269,7 @@ class StudentProfileService {
 
       print('API Response Status Code: ${response.statusCode}');
 
-      if (response.statusCode == 200) {
+      if (ApiConstants.isSuccessfulStatusCode(response.statusCode)) {
         if (response.body.isNotEmpty) {
           return StudentProfileModel.fromJson(
             jsonDecode(response.body)['data'],
@@ -257,7 +308,7 @@ class StudentProfileService {
 
       final response = await http.get(Uri.parse(endpoint), headers: headers);
 
-      if (response.statusCode == 200) {
+      if (ApiConstants.isSuccessfulStatusCode(response.statusCode)) {
         if (response.body.isNotEmpty) {
           return StudentProfileModel.fromJson(jsonDecode(response.body));
         } else {
@@ -292,7 +343,7 @@ class StudentProfileService {
       body: jsonEncode(profile.toUpdateJson()),
     );
 
-    if (response.statusCode == 200) {
+    if (ApiConstants.isSuccessfulStatusCode(response.statusCode)) {
       return StudentProfileModel.fromJson(jsonDecode(response.body));
     } else {
       throw Exception('Failed to update profile: ${response.body}');
@@ -312,7 +363,7 @@ class StudentProfileService {
       },
     );
 
-    if (response.statusCode == 200) {
+    if (ApiConstants.isSuccessfulStatusCode(response.statusCode)) {
       return true;
     } else {
       throw Exception('Failed to delete profile: ${response.body}');
@@ -358,9 +409,7 @@ class StudentProfileService {
       print('Academic profile create response body: ${response.body}');
 
       // API returns 204 No Content on success
-      if (response.statusCode == 204 ||
-          response.statusCode == 200 ||
-          response.statusCode == 201) {
+      if (ApiConstants.isSuccessfulStatusCode(response.statusCode)) {
         print('Academic profile created successfully');
         // The write succeeded. A profile refresh is best-effort so a transient
         // GET failure cannot make the user repeat an already-applied update.

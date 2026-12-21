@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../controllers/auth_controller.dart';
-import '../auth/signup_screen.dart';
 import '../auth/create_account_flow/create_account_otp_screen.dart';
 import '../../utils/error_message_helper.dart';
 
@@ -108,7 +107,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
                   const SizedBox(height: 16.0),
 
-                  // Sign up link
+                  // Create account link
                   Center(
                     child: RichText(
                       text: TextSpan(
@@ -122,7 +121,7 @@ class _LoginScreenState extends State<LoginScreen> {
                             ),
                           ),
                           TextSpan(
-                            text: 'Sign up',
+                            text: 'Create an account',
                             style: theme.textTheme.bodyMedium?.copyWith(
                               color: const Color(0xFF5796FF),
                               fontWeight: FontWeight.w400,
@@ -131,9 +130,7 @@ class _LoginScreenState extends State<LoginScreen> {
                             recognizer:
                                 TapGestureRecognizer()
                                   ..onTap = () {
-                                    // Use Get.off() instead of toNamed() to avoid navigation lock errors
-                                    // This removes the current screen from the stack before navigating
-                                    Get.off(() => const SignupScreen());
+                                    Get.toNamed('/signup');
                                   },
                           ),
                         ],

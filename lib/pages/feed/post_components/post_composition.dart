@@ -314,7 +314,7 @@ class _PostCompositionState extends State<PostComposition> {
       userName: 'Current User',
       userAvatar: 'https://randomuser.me/api/portraits/men/1.jpg',
       userHandle: '@user',
-      userRole: 'Student',
+      userRole: '',
       content: _contentController.text,
       // In a real app, you would upload images to cloud storage
       images: _selectedImages.isNotEmpty ? ['assets/images/Group 13.png'] : [],
