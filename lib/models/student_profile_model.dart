@@ -9,6 +9,7 @@ class StudentProfileModel {
   final AcadmicProfileDetails? academicDetails;
   final int followerCount;
   final int followingCount;
+  final bool isFollowing;
   final int postCount;
   final int? institutionId;
   final String? identityCardBase64;
@@ -31,6 +32,7 @@ class StudentProfileModel {
     this.academicDetails,
     this.followerCount = 0,
     this.followingCount = 0,
+    this.isFollowing = false,
     this.postCount = 0,
     this.institutionId,
     this.identityCardBase64,
@@ -54,11 +56,14 @@ class StudentProfileModel {
       profilePhotoUrl: json['profilePhotoUrl'],
       shortBio: json['shortBio'],
       academicDetails:
-          json['academic'] != null
-              ? AcadmicProfileDetails.fromJson(json['academic'])
+          (json['academicProfile'] ?? json['academic']) is Map
+              ? AcadmicProfileDetails.fromJson(
+                  Map<String, dynamic>.from(json['academicProfile'] ?? json['academic']),
+                )
               : null,
       followerCount: json['followerCount'] ?? 0,
       followingCount: json['followingCount'] ?? 0,
+      isFollowing: json['isFollowing'] == true,
       postCount: json['postCount'] ?? 0,
       institutionId: json['institutionId'],
       identityCardBase64: json['identityCardBase64'],
@@ -76,7 +81,7 @@ class StudentProfileModel {
     );
   }
 
-  StudentProfileModel copyWith({String? username, int? followingCount}) => StudentProfileModel(
+  StudentProfileModel copyWith({String? username, int? followingCount, bool? isFollowing}) => StudentProfileModel(
     id: id,
     userId: userId,
     fullName: fullName,
@@ -87,6 +92,7 @@ class StudentProfileModel {
     academicDetails: academicDetails,
     followerCount: followerCount,
     followingCount: followingCount ?? this.followingCount,
+    isFollowing: isFollowing ?? this.isFollowing,
     postCount: postCount,
     institutionId: institutionId,
     identityCardBase64: identityCardBase64,

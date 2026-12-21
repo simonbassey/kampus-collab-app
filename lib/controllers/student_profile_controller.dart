@@ -19,7 +19,6 @@ class StudentProfileController extends GetxController {
   Future<bool> followUser(String userId) async {
     try {
       await _profileService.followUser(userId);
-      _adjustFollowingCount(1);
       return true;
     } catch (e) {
       print('Error following user $userId: $e');
@@ -30,7 +29,6 @@ class StudentProfileController extends GetxController {
   Future<bool> unfollowUser(String userId) async {
     try {
       await _profileService.unfollowUser(userId);
-      _adjustFollowingCount(-1);
       return true;
     } catch (e) {
       print('Error unfollowing user $userId: $e');
@@ -38,14 +36,11 @@ class StudentProfileController extends GetxController {
     }
   }
 
-  void _adjustFollowingCount(int change) {
-    final profile = studentProfile.value;
-    if (profile == null) return;
-    final updatedCount = profile.followingCount + change;
-    studentProfile.value = profile.copyWith(
-      followingCount: updatedCount < 0 ? 0 : updatedCount,
-    );
+  Future<StudentProfileModel> getUserProfile(String userId) async {
+    final profile = await _profileService.getUserProfileById(userId);
+    return profile;
   }
+
 
   @override
   void onInit() {

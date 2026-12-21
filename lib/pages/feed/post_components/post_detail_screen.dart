@@ -8,6 +8,7 @@ import 'text_post.dart';
 import 'image_post.dart';
 import 'link_post.dart';
 import 'comment_item.dart';
+import '../../../utils/profile_image_provider.dart';
 
 class PostDetailScreen extends StatefulWidget {
   final PostModel post;
@@ -343,12 +344,17 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
       ),
       child: Row(
         children: [
-          const CircleAvatar(
-            radius: 16.0,
-            backgroundImage: NetworkImage(
-              'https://randomuser.me/api/portraits/men/1.jpg',
-            ),
-          ),
+          Builder(builder: (context) {
+            final profile = Get.isRegistered<StudentProfileController>()
+                ? Get.find<StudentProfileController>().studentProfile.value
+                : null;
+            final image = buildProfileImageProvider(profile?.profilePhotoUrl);
+            return CircleAvatar(
+              radius: 16,
+              backgroundImage: image,
+              child: image == null ? const Icon(Icons.person, size: 18) : null,
+            );
+          }),
           const SizedBox(width: 12.0),
           Expanded(
             child: TextField(
