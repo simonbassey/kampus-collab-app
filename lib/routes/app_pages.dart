@@ -19,7 +19,7 @@ import '../pages/auth/login_screen.dart';
 import '../pages/auth/signup_screen.dart';
 
 class AppPages {
-  static const initial = '/login';
+  static const initial = '/splash';
 
   static final routes = [
     GetPage(name: '/splash', page: () => const SplashScreen()),
