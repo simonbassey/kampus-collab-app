@@ -6,6 +6,7 @@ import '../models/faculty_model.dart';
 import '../constants/api.dart';
 import '../controllers/auth_controller.dart';
 import 'package:get/get.dart';
+import 'authenticated_http_client.dart';
 
 abstract interface class AcademicCatalogDataSource {
   Future<List<InstitutionModel>> getInstitutions();
@@ -20,7 +21,7 @@ typedef AuthTokenProvider = Future<String?> Function();
 
 class AcademicService implements AcademicCatalogDataSource {
   AcademicService({http.Client? client, AuthTokenProvider? tokenProvider})
-    : _client = client ?? http.Client(),
+    : _client = client ?? AuthenticatedHttpClient.instance,
       _tokenProvider =
           tokenProvider ?? (() => Get.find<AuthController>().getAuthToken());
 

@@ -4,6 +4,7 @@ import 'package:get/get.dart';
 import '../constants/api.dart';
 import '../controllers/auth_controller.dart';
 import '../controllers/student_profile_controller.dart';
+import 'authenticated_http_client.dart';
 
 class ProjectCreationService {
   final AuthController _authController = Get.find<AuthController>();
@@ -33,7 +34,7 @@ class ProjectCreationService {
     }
 
     // For demo purposes, using the same endpoint as posts with modified fields
-    final response = await http.post(
+    final response = await AuthenticatedHttpClient.instance.post(
       Uri.parse(
         ApiConstants.createPost,
       ), // Ideally use a project-specific endpoint

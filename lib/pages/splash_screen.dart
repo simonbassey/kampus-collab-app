@@ -55,8 +55,8 @@ class SplashScreenState extends State<SplashScreen>
       // User is authenticated, go to feed screen
       Get.offAllNamed('/feed');
     } else {
-      // User is not authenticated, go to first/onboarding screen
-      Get.offAllNamed('/first');
+      // User is not authenticated, go to sign in.
+      Get.offAllNamed('/login');
     }
   }
 

@@ -438,6 +438,7 @@ class _PostBaseState extends State<PostBase> {
     if (label.isEmpty) return const SizedBox.shrink();
 
     return Row(
+      mainAxisSize: MainAxisSize.min,
       children: [
         if (logoUrl.isNotEmpty) ...[
           SafeNetworkImage(
@@ -450,7 +451,7 @@ class _PostBaseState extends State<PostBase> {
           ),
           const SizedBox(width: 4),
         ],
-        Flexible(
+        Expanded(
           child: Text(
             label,
             maxLines: 1,

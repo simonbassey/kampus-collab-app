@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
-import 'package:shared_preferences/shared_preferences.dart';
 import '../constants/api.dart';
+import 'auth_token_store.dart';
 
 class AuthService {
   String _httpErrorMessage(http.Response response, {required String fallback}) {
@@ -28,24 +28,28 @@ class AuthService {
 
   /// The API has returned auth payloads both at the root and under `data`.
   /// Accept the common token names from either shape and reject empty values.
-  String? _extractAuthToken(dynamic responseData) {
-    if (responseData is String) {
-      return responseData.isNotEmpty ? responseData : null;
-    }
+  ({String accessToken, String refreshToken})? _extractAuthTokens(
+    dynamic responseData,
+  ) {
     if (responseData is! Map) return null;
 
-    for (final key in const ['token', 'accessToken', 'access_token']) {
-      final value = responseData[key];
-      if (value is String && value.isNotEmpty) return value;
+    final accessToken = responseData['accessToken'] ??
+        responseData['access_token'] ??
+        responseData['token'];
+    final refreshToken =
+        responseData['refreshToken'] ?? responseData['refresh_token'];
+    if (accessToken is String && accessToken.isNotEmpty &&
+        refreshToken is String && refreshToken.isNotEmpty) {
+      return (accessToken: accessToken, refreshToken: refreshToken);
     }
-
-    return _extractAuthToken(responseData['data']);
+    return _extractAuthTokens(responseData['data']);
   }
 
-  // Store auth token
-  Future<void> saveToken(String token) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('auth_token', token);
+  Future<void> saveTokens(String accessToken, String refreshToken) async {
+    await AuthTokenStore.saveTokens(
+      accessToken: accessToken,
+      refreshToken: refreshToken,
+    );
   }
 
   // Login with email/phone and password
@@ -61,7 +65,6 @@ class AuthService {
       );
 
       print('Login Response Status: ${response.statusCode}');
-      print('Login Response Body: ${response.body}');
 
       if (ApiConstants.isSuccessfulStatusCode(response.statusCode)) {
         try {
@@ -73,13 +76,13 @@ class AuthService {
           }
           final responseData = jsonDecode(response.body);
           // Save the token
-          final token = _extractAuthToken(responseData);
-          if (token == null) {
+          final tokens = _extractAuthTokens(responseData);
+          if (tokens == null) {
             throw FormatException(
-              'Login response did not contain a non-empty auth token',
+              'Login response did not contain both auth tokens',
             );
           }
-          await saveToken(token);
+          await saveTokens(tokens.accessToken, tokens.refreshToken);
 
           return {
             'success': true,
@@ -87,10 +90,10 @@ class AuthService {
             'token': responseData,
           };
         } catch (e) {
-          print('Error parsing login response: $e');
+          print('Error parsing login response');
           return {
             'success': false,
-            'message': 'Failed to parse server response: $e',
+            'message': 'Failed to parse server response',
           };
         }
       } else if (response.statusCode == 401) {
@@ -135,19 +138,7 @@ class AuthService {
 
   // Get stored auth token
   Future<String?> getToken() async {
-    final prefs = await SharedPreferences.getInstance();
-    final token = prefs.getString('auth_token');
-
-    // Check if token exists and if it's expired
-    if (token != null) {
-      if (isTokenExpired(token)) {
-        print('Token is expired, clearing token');
-        await clearToken();
-        return null;
-      }
-    }
-
-    return token;
+    return AuthTokenStore.getAccessToken();
   }
 
   // Check if token is expired
@@ -194,8 +185,7 @@ class AuthService {
 
   // Clear stored auth token (logout)
   Future<void> clearToken() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove('auth_token');
+    await AuthTokenStore.clear();
   }
 
   // Initiate account creation
@@ -227,7 +217,6 @@ class AuthService {
         );
 
         print('Initiate Signup Response Status: ${response.statusCode}');
-        print('Initiate Signup Response Body: ${response.body}');
 
         if (ApiConstants.isSuccessfulStatusCode(response.statusCode)) {
           try {
@@ -339,7 +328,6 @@ class AuthService {
       );
 
       print('Complete Signup Response Status: ${response.statusCode}');
-      print('Complete Signup Response Body: ${response.body}');
 
       if (ApiConstants.isSuccessfulStatusCode(response.statusCode)) {
         try {
@@ -352,24 +340,24 @@ class AuthService {
           final responseData = jsonDecode(response.body);
 
           // If successful, save the token
-          final token = _extractAuthToken(responseData);
-          if (token == null) {
+          final tokens = _extractAuthTokens(responseData);
+          if (tokens == null) {
             throw FormatException(
-              'OTP verification response did not contain a non-empty auth token',
+              'OTP verification response did not contain both auth tokens',
             );
           }
-          await saveToken(token);
+          await saveTokens(tokens.accessToken, tokens.refreshToken);
 
           return {
             'success': true,
             'message': 'Account creation completed successfully',
             'data': responseData['data'],
           };
-        } catch (e, stackTrace) {
-          print('Error handling complete signup response: $e\n$stackTrace');
+        } catch (_) {
+          print('Error handling complete signup response');
           return {
             'success': false,
-            'message': 'Failed to parse server response: $e',
+            'message': 'Failed to parse server response',
           };
         }
       } else {
@@ -377,7 +365,7 @@ class AuthService {
           response,
           fallback: 'Failed to complete account creation',
         );
-        print('Complete signup failed: $message; body=${response.body}');
+        print('Complete signup failed: $message');
         return {'success': false, 'message': message};
       }
     } catch (e) {
@@ -410,7 +398,7 @@ class AuthService {
           response,
           fallback: 'Failed to resend OTP',
         );
-        print('Resend OTP failed: $message; body=${response.body}');
+        print('Resend OTP failed: $message');
         return {'success': false, 'message': message};
       }
     } catch (e) {
@@ -442,7 +430,7 @@ class AuthService {
           response,
           fallback: 'Failed to verify OTP',
         );
-        print('Verify OTP failed: $message; body=${response.body}');
+        print('Verify OTP failed: $message');
         return {'success': false, 'message': message};
       }
     } catch (e) {

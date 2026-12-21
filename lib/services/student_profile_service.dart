@@ -3,6 +3,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../constants/api.dart';
 import '../models/student_profile_model.dart';
+import 'authenticated_http_client.dart';
 
 class StudentProfileService {
   final String baseUrl = ApiConstants.baseUrl;
@@ -31,7 +32,7 @@ class StudentProfileService {
       '{userId}',
       Uri.encodeComponent(userId),
     );
-    final response = await http.post(
+    final response = await AuthenticatedHttpClient.instance.post(
       Uri.parse(url),
       headers: await _authHeaders(),
     );
@@ -43,7 +44,7 @@ class StudentProfileService {
       '{userId}',
       Uri.encodeComponent(userId),
     );
-    final response = await http.delete(
+    final response = await AuthenticatedHttpClient.instance.delete(
       Uri.parse(url),
       headers: await _authHeaders(),
     );
@@ -86,7 +87,7 @@ class StudentProfileService {
       '{username}',
       Uri.encodeComponent(username.trim()),
     );
-    final response = await http.post(
+    final response = await AuthenticatedHttpClient.instance.post(
       Uri.parse(url),
       headers: {'Authorization': 'Bearer $token'},
     );
@@ -121,7 +122,7 @@ class StudentProfileService {
 
       final putApiUrl = ApiConstants.getCurrentUserProfile;
       print('PUT $putApiUrl payload: ${jsonEncode(profileData)}');
-      final response = await http.put(
+      final response = await AuthenticatedHttpClient.instance.put(
         Uri.parse(putApiUrl),
         headers: headers,
         body: jsonEncode(profileData),
@@ -167,7 +168,7 @@ class StudentProfileService {
     // Get the auth token
     final token = await getAuthToken();
 
-    final response = await http.get(
+    final response = await AuthenticatedHttpClient.instance.get(
       Uri.parse('$baseUrl/api/StudentProfiles/$id'),
       headers: {
         'Content-Type': 'application/json',
@@ -202,7 +203,10 @@ class StudentProfileService {
       print('Request headers: $headers');
 
       print('REQUEST TYPE: GET - Fetching profile');
-      final response = await http.get(Uri.parse(workingUrl), headers: headers);
+      final response = await AuthenticatedHttpClient.instance.get(
+        Uri.parse(workingUrl),
+        headers: headers,
+      );
 
       print('API Response Status Code: ${response.statusCode}');
       print('API Response Body Length: ${response.body.length}');
@@ -262,7 +266,7 @@ class StudentProfileService {
       };
 
       print('REQUEST TYPE: GET - Fetching current user profile');
-      final response = await http.get(
+      final response = await AuthenticatedHttpClient.instance.get(
         Uri.parse(ApiConstants.getCurrentUserProfile),
         headers: headers,
       );
@@ -306,7 +310,10 @@ class StudentProfileService {
 
       print('Request headers: $token');
 
-      final response = await http.get(Uri.parse(endpoint), headers: headers);
+      final response = await AuthenticatedHttpClient.instance.get(
+        Uri.parse(endpoint),
+        headers: headers,
+      );
 
       if (ApiConstants.isSuccessfulStatusCode(response.statusCode)) {
         if (response.body.isNotEmpty) {
@@ -334,7 +341,7 @@ class StudentProfileService {
     print(
       'REQUEST TYPE: PUT - Updating profile using legacy endpoint (not recommended)',
     );
-    final response = await http.put(
+    final response = await AuthenticatedHttpClient.instance.put(
       Uri.parse('${ApiConstants.baseUrl}/api/StudentProfiles/update/$id'),
       headers: {
         'Content-Type': 'application/json',
@@ -355,7 +362,7 @@ class StudentProfileService {
     // Get the auth token
     final token = await getAuthToken();
 
-    final response = await http.delete(
+    final response = await AuthenticatedHttpClient.instance.delete(
       Uri.parse('$baseUrl/api/StudentProfiles/delete/$id'),
       headers: {
         'Content-Type': 'application/json',
@@ -396,7 +403,7 @@ class StudentProfileService {
       );
       print('Academic profile create body: ${jsonEncode(requestBody)}');
 
-      final response = await http.post(
+      final response = await AuthenticatedHttpClient.instance.post(
         Uri.parse(ApiConstants.createAcademicProfile),
         headers: {
           'Content-Type': 'application/json',

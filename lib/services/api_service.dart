@@ -2,6 +2,7 @@ import 'package:http/http.dart' as http;
 import '../controllers/auth_controller.dart';
 import '../constants/api.dart'; // Using production API constants
 import 'package:get/get.dart';
+import 'authenticated_http_client.dart';
 
 class ApiService {
   final String baseUrl = ApiConstants.baseUrl;
@@ -33,7 +34,7 @@ class ApiService {
     final url = Uri.parse('$baseUrl$endpoint');
     final headers = await _getHeaders();
     
-    return await http.get(url, headers: headers);
+    return await AuthenticatedHttpClient.instance.get(url, headers: headers);
   }
 
   // POST request
@@ -41,7 +42,7 @@ class ApiService {
     final url = Uri.parse('$baseUrl$endpoint');
     final headers = await _getHeaders();
     
-    return await http.post(
+    return await AuthenticatedHttpClient.instance.post(
       url,
       headers: headers,
       body: body,
@@ -53,7 +54,7 @@ class ApiService {
     final url = Uri.parse('$baseUrl$endpoint');
     final headers = await _getHeaders();
     
-    return await http.put(
+    return await AuthenticatedHttpClient.instance.put(
       url,
       headers: headers,
       body: body,
@@ -65,6 +66,6 @@ class ApiService {
     final url = Uri.parse('$baseUrl$endpoint');
     final headers = await _getHeaders();
     
-    return await http.delete(url, headers: headers);
+    return await AuthenticatedHttpClient.instance.delete(url, headers: headers);
   }
 }
