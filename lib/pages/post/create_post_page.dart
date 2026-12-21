@@ -8,6 +8,7 @@ import '../../services/post_creation_service.dart';
 import '../../services/image_upload_service.dart';
 import '../profile/profile_page.dart';
 import '../../models/student_profile_model.dart';
+import '../../models/post_model.dart';
 import '../../widgets/post_creation_toolbar.dart';
 import '../../utils/error_message_helper.dart';
 import '../../utils/profile_image_provider.dart';
@@ -858,11 +859,58 @@ class _CreatePostPageState extends State<CreatePostPage> {
       );
 
       // Create post using our post creation service with image URLs
-      await _postService.createPost(
+      final createdPostData = await _postService.createPost(
         _postController.text,
         _visibility,
         imageUrls: uploadedImageUrls.isNotEmpty ? uploadedImageUrls : null,
       );
+
+      createdPostData['creatorId'] ??=
+          _profileController.studentProfile.value?.userId ?? 'current-user';
+      createdPostData['creatorName'] ??=
+          _profileController.studentProfile.value?.fullName ?? 'Campus User';
+      createdPostData['creatorAvatar'] ??=
+          _profileController.studentProfile.value?.profilePhotoUrl ?? '';
+      createdPostData['institutionName'] ??= _profileController
+          .studentProfile
+          .value
+          ?.academicDetails
+          ?.institutionName;
+      if (createdPostData['mediaUrls'] == null ||
+          (createdPostData['mediaUrls'] is List &&
+              (createdPostData['mediaUrls'] as List).isEmpty)) {
+        createdPostData['mediaUrls'] = uploadedImageUrls;
+      }
+      createdPostData['content'] ??= _postController.text;
+      final createdAt = DateTime.tryParse(
+        createdPostData['createdAt']?.toString() ?? '',
+      );
+      createdPostData['createdAt'] =
+          (createdAt ?? DateTime.now()).toIso8601String();
+      createdPostData['creatorName'] =
+          createdPostData['creatorName']?.toString() ?? 'Campus User';
+      createdPostData['creatorAvatar'] =
+          createdPostData['creatorAvatar']?.toString() ?? '';
+      createdPostData['userHandle'] =
+          createdPostData['userHandle']?.toString() ?? '';
+      createdPostData['userRole'] =
+          createdPostData['userRole']?.toString() ?? '';
+      if (createdPostData['link'] != null &&
+          createdPostData['link'] is! String) {
+        createdPostData['link'] = createdPostData['link'].toString();
+      }
+      createdPostData['content'] =
+          createdPostData['content']?.toString() ?? _postController.text;
+      createdPostData['contentType'] =
+          createdPostData['contentType']?.toString() ??
+          (uploadedImageUrls.isEmpty ? 'Text' : 'Image');
+      for (final key in ['reactionCount', 'likesCount', 'commentCount', 'commentsCount', 'repostCount', 'sharesCount']) {
+        final value = createdPostData[key];
+        if (value != null && value is! int) {
+          createdPostData[key] = int.tryParse(value.toString()) ?? 0;
+        }
+      }
+      final createdPost = PostModel.fromJson(createdPostData);
 
       // Dismiss progress snackbar
       Get.closeCurrentSnackbar();
@@ -870,7 +918,7 @@ class _CreatePostPageState extends State<CreatePostPage> {
       // Show success snackbar
       Get.showSnackbar(
         GetSnackBar(
-          message: 'Post created successfully!',
+          message: 'Post created',
           icon: Icon(Icons.check_circle, color: Colors.white),
           duration: Duration(seconds: 2),
           backgroundColor: Colors.green,
@@ -880,12 +928,14 @@ class _CreatePostPageState extends State<CreatePostPage> {
         ),
       );
 
-      // Reload posts on the feed (silently, without showing skeleton loader)
+      // Insert locally so the newly created post appears immediately.
       try {
-        final postController = Get.find<PostController>();
-        await postController.loadFeed(refresh: true, showLoading: false);
+        final postController = Get.isRegistered<PostController>()
+            ? Get.find<PostController>()
+            : Get.put(PostController());
+        postController.insertCreatedPost(createdPost);
       } catch (e) {
-        print('Error reloading posts: $e');
+        print('Error inserting created post into feed: $e');
       }
     } catch (e) {
       // Dismiss any dialogs or snackbars

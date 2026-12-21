@@ -18,7 +18,9 @@ class PostModel {
   final String userAvatar;
   final String userHandle;
   final String userRole;
-  final String? universityLogo; // University logo image path/URL
+  final String? institutionName;
+  final String? institutionAcronym;
+  final String? institutionLogoUrl;
   final String content;
   final List<String> images;
   final DateTime createdAt;
@@ -37,7 +39,9 @@ class PostModel {
     required this.userAvatar,
     required this.userHandle,
     required this.userRole,
-    this.universityLogo, // Optional university logo
+    this.institutionName,
+    this.institutionAcronym,
+    this.institutionLogoUrl,
     required this.content,
     this.images = const [],
     required this.createdAt,
@@ -119,8 +123,10 @@ class PostModel {
       // Use empty string as fallback instead of generating URL - UI will show icon
       userAvatar: userAvatar ?? '',
       userHandle: userHandle,
-      userRole: json['userRole'] ?? 'Student',
-      universityLogo: json['universityLogo'],
+      userRole: json['userRole']?.toString() ?? '',
+      institutionName: json['institutionName']?.toString(),
+      institutionAcronym: json['institutionAcronym']?.toString(),
+      institutionLogoUrl: json['institutionLogoUrl']?.toString(),
       content: json['content'] ?? '',
       images: parseMediaUrls(json['mediaUrls']),
       createdAt:
@@ -167,7 +173,6 @@ class PostModel {
       userAvatar: 'https://randomuser.me/api/portraits/women/1.jpg',
       userHandle: '@VickyEK',
       userRole: 'Computer Science',
-      universityLogo: 'assets/university_icon.png',
       content:
           'Lorem ipsum dolor sit amet consectetur. Molestie vulputate lobortis id eu nisi est.',
       createdAt: DateTime.now().subtract(const Duration(hours: 2)),
@@ -186,7 +191,6 @@ class PostModel {
       userAvatar: 'https://randomuser.me/api/portraits/women/1.jpg',
       userHandle: '@VickyEK',
       userRole: 'Computer Science',
-      universityLogo: 'assets/university_icon.png',
       content:
           'Lorem ipsum dolor sit amet consectetur. Molestie vulputate lobortis id eu nisi est.',
       images: ['assets/images/Group 13.png', 'assets/images/Group 13.png'],
@@ -206,7 +210,6 @@ class PostModel {
       userAvatar: 'https://randomuser.me/api/portraits/women/1.jpg',
       userHandle: '@VickyEK',
       userRole: 'Computer Science',
-      universityLogo: 'assets/university_icon.png',
       content: 'Check out this great resource for Flutter development!',
       images: ['assets/images/Group 13.png'],
       createdAt: DateTime.now().subtract(const Duration(hours: 1)),

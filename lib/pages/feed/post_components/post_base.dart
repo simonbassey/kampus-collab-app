@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 import 'package:get/get.dart';
 import '../../../models/post_model.dart';
 import '../../../controllers/post_controller.dart';
@@ -164,16 +163,7 @@ class _PostBaseState extends State<PostBase> {
                       style: TextStyle(color: Colors.grey[500], fontSize: 12.0),
                     ),
                     const SizedBox(width: 16.0),
-                    // University logo
-                    if (post.universityLogo != null) ...[
-                      _buildUniversityLogo(),
-                      const SizedBox(width: 4.0),
-                    ],
-                    // University name (role)
-                    Text(
-                      post.userRole,
-                      style: TextStyle(color: Colors.grey[600], fontSize: 12.0),
-                    ),
+                    Expanded(child: _buildInstitutionBadge()),
                   ],
                 ),
               ],
@@ -440,39 +430,39 @@ class _PostBaseState extends State<PostBase> {
     );
   }
 
-  Widget _buildUniversityLogo() {
-    return SizedBox(
-      width: 16,
-      height: 16,
-      child: Builder(
-        builder: (context) {
-          try {
-            // Check if the logo is SVG or regular image
-            if (post.universityLogo!.endsWith('.svg')) {
-              return SvgPicture.asset(
-                post.universityLogo!,
-                width: 16,
-                height: 16,
-                placeholderBuilder:
-                    (context) =>
-                        Icon(Icons.school, size: 16, color: Colors.grey[600]),
-              );
-            } else {
-              return Image.asset(
-                post.universityLogo!,
-                width: 16,
-                height: 16,
-                errorBuilder: (context, error, stackTrace) {
-                  return Icon(Icons.school, size: 16, color: Colors.grey[600]);
-                },
-              );
-            }
-          } catch (e) {
-            // Fallback to a default icon if anything goes wrong
-            return Icon(Icons.school, size: 16, color: Colors.grey[600]);
-          }
-        },
-      ),
+  Widget _buildInstitutionBadge() {
+    final acronym = post.institutionAcronym?.trim() ?? '';
+    final institutionName = post.institutionName?.trim() ?? '';
+    final label = acronym.isNotEmpty ? acronym : institutionName;
+    final logoUrl = post.institutionLogoUrl?.trim() ?? '';
+    if (label.isEmpty) return const SizedBox.shrink();
+
+    return Row(
+      children: [
+        if (logoUrl.isNotEmpty) ...[
+          SafeNetworkImage(
+            imageUrl: logoUrl,
+            width: 15,
+            height: 15,
+            fit: BoxFit.contain,
+            placeholder: const SizedBox(width: 15, height: 15),
+            errorWidget: const SizedBox.shrink(),
+          ),
+          const SizedBox(width: 4),
+        ],
+        Flexible(
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: Colors.grey[600],
+              fontSize: 12.0,
+              fontWeight: FontWeight.w400,
+            ),
+          ),
+        ),
+      ],
     );
   }
 

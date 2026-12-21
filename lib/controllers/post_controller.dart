@@ -15,6 +15,7 @@ class PostController extends GetxController {
   int feedPage = 0;
   bool hasMore = true;
   RxBool isLoadingMore = false.obs;
+  final Map<String, PostModel> _locallyInsertedPosts = <String, PostModel>{};
 
   Future<void> loadFeed({bool refresh = false, bool showLoading = true}) async {
     if (isLoading.value || isLoadingMore.value) return;
@@ -33,9 +34,12 @@ class PostController extends GetxController {
         pageSize: feedPageSize,
       );
       if (refresh || requestedPage == 0) {
-        posts.assignAll(result.posts);
+        final serverIds = result.posts.map((post) => post.id).toSet();
+        _locallyInsertedPosts.removeWhere((id, _) => serverIds.contains(id));
+        posts.assignAll([..._locallyInsertedPosts.values, ...result.posts]);
       } else {
-        posts.addAll(result.posts);
+        final existingIds = posts.map((post) => post.id).toSet();
+        posts.addAll(result.posts.where((post) => !existingIds.contains(post.id)));
       }
       feedPage = requestedPage;
       hasMore = result.hasMore;
@@ -46,6 +50,13 @@ class PostController extends GetxController {
       isLoading.value = false;
       isLoadingMore.value = false;
     }
+  }
+
+  void insertCreatedPost(PostModel post) {
+    _locallyInsertedPosts[post.id] = post;
+    final existingIndex = posts.indexWhere((item) => item.id == post.id);
+    if (existingIndex != -1) posts.removeAt(existingIndex);
+    posts.insert(0, post);
   }
 
   // Load all posts
@@ -145,10 +156,7 @@ class PostController extends GetxController {
         postType: postType,
       );
 
-      // Clear the create request's loading flag so loadFeed can start its refresh.
-      isLoading.value = false;
-      // Refresh page zero so the global feed ordering and pagination stay valid.
-      await loadFeed(refresh: true, showLoading: false);
+      insertCreatedPost(newPost);
 
       return newPost;
     } catch (e) {

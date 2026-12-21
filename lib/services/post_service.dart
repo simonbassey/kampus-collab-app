@@ -5,6 +5,7 @@ import '../models/post_model.dart';
 import '../services/api_service.dart';
 import '../services/auth_service.dart';
 import '../controllers/auth_controller.dart';
+import '../constants/api.dart';
 
 class PostService {
   final ApiService _apiService = ApiService();
@@ -19,7 +20,7 @@ class PostService {
       final response = await _apiService.get(
         '/api/posts/feed?page=$page&pageSize=$pageSize',
       );
-      if (response.statusCode == 200) {
+      if (ApiConstants.isSuccessfulStatusCode(response.statusCode)) {
         final dynamic data = json.decode(response.body);
         if (data is Map && data['posts'] is List) {
           final posts = (data['posts'] as List)
@@ -51,7 +52,7 @@ class PostService {
       print('GET Posts Response Status: ${response.statusCode}');
       print('GET Posts Response Body: ${response.body}');
 
-      if (response.statusCode == 200) {
+      if (ApiConstants.isSuccessfulStatusCode(response.statusCode)) {
         final dynamic data = json.decode(response.body);
 
         // Handle paginated response format: {"posts": [], "totalCount": 0, "page": 0, "pageSize": 20, "hasMore": false}
@@ -115,7 +116,7 @@ class PostService {
     try {
       final response = await _apiService.get('/api/posts/$postId');
 
-      if (response.statusCode == 200) {
+      if (ApiConstants.isSuccessfulStatusCode(response.statusCode)) {
         final data = json.decode(response.body);
 
         if (data['data'] != null) {
@@ -169,26 +170,22 @@ class PostService {
         print('401 Unauthorized: Logging out user...');
         _handleUnauthorized();
         throw Exception('Session expired. Please log in again.');
-      } else if (response.statusCode == 200 || response.statusCode == 201) {
-        // Try to parse the response
-        if (response.body.isEmpty) {
-          print('Warning: Empty response body from post creation');
-          throw Exception('Empty response from server');
-        }
+      } else if (ApiConstants.isSuccessfulStatusCode(response.statusCode)) {
+        Map<String, dynamic> postData = Map<String, dynamic>.from(requestBody);
 
-        final dynamic data = json.decode(response.body);
-        Map<String, dynamic> postData;
-
-        // Handle different response formats
-        if (data is Map && data['data'] != null) {
-          postData = Map<String, dynamic>.from(data['data'] as Map);
-          print('Post created successfully - extracted from data field');
-        } else if (data is Map) {
-          postData = Map<String, dynamic>.from(data);
-          print('Post created successfully - using direct map');
-        } else {
-          print('Unexpected response format: ${data.runtimeType}');
-          throw Exception('Unexpected response format');
+        if (response.body.trim().isNotEmpty) {
+          try {
+            final dynamic data = json.decode(response.body);
+            if (data is Map && data['data'] is Map) {
+              postData.addAll(Map<String, dynamic>.from(data['data'] as Map));
+            } else if (data is Map && data['post'] is Map) {
+              postData.addAll(Map<String, dynamic>.from(data['post'] as Map));
+            } else if (data is Map) {
+              postData.addAll(Map<String, dynamic>.from(data));
+            }
+          } catch (e) {
+            print('Created post response could not be parsed; using request data: $e');
+          }
         }
 
         return PostModel.fromJson(postData);
@@ -210,7 +207,7 @@ class PostService {
     try {
       final response = await _apiService.post('/api/posts/$postId/like', null);
 
-      return response.statusCode == 200;
+      return ApiConstants.isSuccessfulStatusCode(response.statusCode);
     } catch (e) {
       print('Error liking post: $e');
       return false;
@@ -222,7 +219,7 @@ class PostService {
     try {
       final response = await _apiService.delete('/api/posts/$postId/like');
 
-      return response.statusCode == 200;
+      return ApiConstants.isSuccessfulStatusCode(response.statusCode);
     } catch (e) {
       print('Error unliking post: $e');
       return false;
@@ -237,7 +234,7 @@ class PostService {
         null,
       );
 
-      return response.statusCode == 200;
+      return ApiConstants.isSuccessfulStatusCode(response.statusCode);
     } catch (e) {
       print('Error bookmarking post: $e');
       return false;
@@ -249,7 +246,7 @@ class PostService {
     try {
       final response = await _apiService.delete('/api/posts/$postId/bookmark');
 
-      return response.statusCode == 200;
+      return ApiConstants.isSuccessfulStatusCode(response.statusCode);
     } catch (e) {
       print('Error removing bookmark: $e');
       return false;

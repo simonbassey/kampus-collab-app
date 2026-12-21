@@ -6,6 +6,8 @@
 /// For Android emulator use http://10.0.2.2:5000 instead of localhost.
 /// Without --dart-define, the remote Azure server is used.
 class ApiConstants {
+  static bool isSuccessfulStatusCode(int statusCode) =>
+      statusCode >= 200 && statusCode < 300;
   // Base API URL — override with --dart-define=API_BASE_URL=http://localhost:5000
   static const String baseUrl = String.fromEnvironment(
     'API_BASE_URL',
