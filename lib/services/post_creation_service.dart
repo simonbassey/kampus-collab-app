@@ -1,9 +1,8 @@
 import 'dart:convert';
-import 'package:http/http.dart' as http;
 import 'package:get/get.dart';
 import '../constants/api.dart';
 import '../controllers/auth_controller.dart';
-import 'authenticated_http_client.dart';
+import 'api_service.dart';
 
 class PostCreationService {
   final AuthController _authController = Get.find<AuthController>();
@@ -31,13 +30,9 @@ class PostCreationService {
       contentType = 'Image';
     }
 
-    final response = await AuthenticatedHttpClient.instance.post(
-      Uri.parse(ApiConstants.createPost),
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': 'Bearer $token',
-      },
-      body: jsonEncode({
+    final response = await ApiService().post(
+      ApiConstants.createPost,
+      jsonEncode({
         'content': content,
         'contentType': contentType,
         'mediaUrls': mediaUrls,
@@ -99,7 +94,7 @@ class PostCreationService {
       case 'Verified accounts only':
         return 'Public'; // API only supports Public, Private, Friends
       case 'Accounts you follow':
-        return 'Friends';
+        return 'FollowersOnly';
       case 'Accounts you mention':
         return 'Private';
       default:

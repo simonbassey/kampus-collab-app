@@ -1,17 +1,22 @@
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'dart:io';
+import 'package:get/get.dart';
 import '../../../models/post_model.dart';
+import '../../../controllers/post_controller.dart';
+import '../../../controllers/student_profile_controller.dart';
+import '../../../services/image_upload_service.dart';
 
 class PostComposition extends StatefulWidget {
   final Function(PostModel) onPostCreated;
-  
-  const PostComposition({
-    Key? key,
-    required this.onPostCreated,
-  }) : super(key: key);
 
-  static Future<void> show(BuildContext context, Function(PostModel) onPostCreated) async {
+  const PostComposition({Key? key, required this.onPostCreated})
+    : super(key: key);
+
+  static Future<void> show(
+    BuildContext context,
+    Function(PostModel) onPostCreated,
+  ) async {
     await showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -74,7 +79,9 @@ class _PostCompositionState extends State<PostComposition> {
       children: [
         const CircleAvatar(
           radius: 20.0,
-          backgroundImage: NetworkImage('https://randomuser.me/api/portraits/men/1.jpg'),
+          backgroundImage: NetworkImage(
+            'https://randomuser.me/api/portraits/men/1.jpg',
+          ),
         ),
         const SizedBox(width: 12.0),
         const Column(
@@ -82,17 +89,11 @@ class _PostCompositionState extends State<PostComposition> {
           children: [
             Text(
               'Create Post',
-              style: TextStyle(
-                fontWeight: FontWeight.bold,
-                fontSize: 16.0,
-              ),
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16.0),
             ),
             Text(
               'Share your thoughts',
-              style: TextStyle(
-                color: Colors.grey,
-                fontSize: 12.0,
-              ),
+              style: TextStyle(color: Colors.grey, fontSize: 12.0),
             ),
           ],
         ),
@@ -212,22 +213,23 @@ class _PostCompositionState extends State<PostComposition> {
                 borderRadius: BorderRadius.circular(8.0),
               ),
             ),
-            child: _isCreatingPost
-                ? const SizedBox(
-                    height: 20,
-                    width: 20,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2.0,
-                      valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+            child:
+                _isCreatingPost
+                    ? const SizedBox(
+                      height: 20,
+                      width: 20,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2.0,
+                        valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                      ),
+                    )
+                    : const Text(
+                      'Post',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
-                  )
-                : const Text(
-                    'Post',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
           ),
         ),
       ],
@@ -265,10 +267,12 @@ class _PostCompositionState extends State<PostComposition> {
 
   Future<void> _pickImage() async {
     final List<XFile>? images = await _picker.pickMultiImage();
-    
+
     if (images != null && images.isNotEmpty) {
       setState(() {
-        _selectedImages.addAll(images.map((image) => File(image.path)).toList());
+        _selectedImages.addAll(
+          images.map((image) => File(image.path)).toList(),
+        );
       });
     }
   }
@@ -279,13 +283,28 @@ class _PostCompositionState extends State<PostComposition> {
     });
   }
 
-  void _createPost() async {
-    if (_contentController.text.isEmpty &&
-        _selectedImages.isEmpty &&
-        _linkController.text.isEmpty) {
-      // Show error
+  Future<void> _createPost() async {
+    final text = _contentController.text.trim();
+    final link = _linkController.text.trim();
+    if (text.isEmpty && _selectedImages.isEmpty && link.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Please add some content to your post')),
+      );
+      return;
+    }
+    if (_selectedImages.length > 4) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('A post can contain up to 4 images')),
+      );
+      return;
+    }
+    final content =
+        link.isEmpty ? text : (text.isEmpty ? link : '$text\n$link');
+    if (content.length > 300) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Post content cannot exceed 300 characters'),
+        ),
       );
       return;
     }
@@ -293,42 +312,74 @@ class _PostCompositionState extends State<PostComposition> {
     setState(() {
       _isCreatingPost = true;
     });
+    try {
+      final mediaUrls = await Future.wait(
+        _selectedImages.map(
+          (file) => ImageUploadService().upload(file, purpose: 'post'),
+        ),
+      );
+      final contentType =
+          link.isNotEmpty ? 'Link' : (mediaUrls.isEmpty ? 'Text' : 'Image');
+      final controller =
+          Get.isRegistered<PostController>()
+              ? Get.find<PostController>()
+              : Get.put(PostController());
+      final created = await controller.createPost(
+        content: content,
+        contentType: contentType,
+        mediaUrls: mediaUrls,
+      );
+      if (created == null) {
+        throw Exception(controller.error.value);
+      }
 
-    // Simulate API call
-    await Future.delayed(const Duration(seconds: 1));
-
-    // Determine post type
-    PostType postType;
-    if (_linkController.text.isNotEmpty) {
-      postType = PostType.link;
-    } else if (_selectedImages.isNotEmpty) {
-      postType = PostType.image;
-    } else {
-      postType = PostType.text;
-    }
-
-    // Create post object
-    final newPost = PostModel(
-      id: DateTime.now().millisecondsSinceEpoch.toString(),
-      userId: '1',
-      userName: 'Current User',
-      userAvatar: 'https://randomuser.me/api/portraits/men/1.jpg',
-      userHandle: '@user',
-      userRole: '',
-      content: _contentController.text,
-      // In a real app, you would upload images to cloud storage
-      images: _selectedImages.isNotEmpty ? ['assets/images/Group 13.png'] : [],
-      createdAt: DateTime.now(),
-      type: postType,
-      link: _linkController.text.isEmpty ? null : _linkController.text,
-    );
-
-    // Call the callback
-    widget.onPostCreated(newPost);
-
-    // Close the sheet
-    if (mounted) {
-      Navigator.pop(context);
+      final profile =
+          Get.isRegistered<StudentProfileController>()
+              ? Get.find<StudentProfileController>().studentProfile.value
+              : null;
+      final post = PostModel(
+        id: created.id,
+        userId:
+            created.userId.isEmpty ? (profile?.userId ?? '') : created.userId,
+        userName:
+            created.userName.isEmpty
+                ? (profile?.fullName ?? '')
+                : created.userName,
+        userAvatar:
+            created.userAvatar.isEmpty
+                ? (profile?.profilePhotoUrl ?? '')
+                : created.userAvatar,
+        userHandle:
+            created.userHandle.isEmpty
+                ? (profile?.username ?? '')
+                : created.userHandle,
+        userRole: created.userRole,
+        institutionName: created.institutionName,
+        institutionAcronym: created.institutionAcronym,
+        institutionLogoUrl: created.institutionLogoUrl,
+        content: content,
+        audience: created.audience,
+        images: mediaUrls,
+        createdAt: created.createdAt,
+        type: created.type,
+        link: link.isEmpty ? null : link,
+      );
+      controller.insertCreatedPost(post);
+      widget.onPostCreated(post);
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('Post created')));
+        Navigator.pop(context);
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Could not create post: $e')));
+      }
+    } finally {
+      if (mounted) setState(() => _isCreatingPost = false);
     }
   }
 }

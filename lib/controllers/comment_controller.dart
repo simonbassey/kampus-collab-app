@@ -1,63 +1,97 @@
 import 'package:get/get.dart';
-import '../services/comment_service.dart';
+
 import '../pages/feed/post_components/comment_item.dart';
+import '../services/comment_service.dart';
 
 class CommentController extends GetxController {
   final CommentService _commentService = CommentService();
-  
-  // Observable lists and properties
-  RxList<CommentModel> comments = <CommentModel>[].obs;
-  RxBool isLoading = false.obs;
-  RxString error = ''.obs;
-  RxString currentPostId = ''.obs;
-  
-  // Load comments for a post
-  Future<void> loadComments(String postId) async {
-    isLoading.value = true;
-    error.value = '';
+  static const int pageSize = 20;
+  final RxList<CommentModel> comments = <CommentModel>[].obs;
+  final RxBool isLoading = false.obs;
+  final RxBool isLoadingMore = false.obs;
+  final RxString error = ''.obs;
+  final RxString currentPostId = ''.obs;
+  final RxBool hasMore = true.obs;
+  final Map<String, RxBool> replyLoading = <String, RxBool>{};
+  final Map<String, RxBool> replyHasMore = <String, RxBool>{};
+  final Map<String, int> _replyPages = <String, int>{};
+  int _page = 0;
+
+  Future<void> loadComments(String postId, {bool refresh = true}) async {
+    if (isLoading.value || isLoadingMore.value) return;
+    if (!refresh && !hasMore.value) return;
     currentPostId.value = postId;
-    
+    final page = refresh ? 0 : _page + 1;
+    if (page == 0) {
+      isLoading.value = true;
+    } else {
+      isLoadingMore.value = true;
+    }
+    error.value = '';
     try {
-      final fetchedComments = await _commentService.getComments(postId);
-      
-      // Map API response to CommentModel objects
-      final List<CommentModel> parsedComments = fetchedComments.map((commentJson) {
-        final replies = commentJson['replies'] != null 
-            ? (commentJson['replies'] as List)
-                .map((reply) => _parseCommentData(reply, postId))
-                .toList()
-            : <CommentModel>[];
-                
-        return _parseCommentData(commentJson, postId, replies: replies);
-      }).toList();
-      
-      comments.value = parsedComments;
+      final raw = await _commentService.getComments(
+        postId,
+        page: page,
+        pageSize: pageSize,
+      );
+      final parsed = await _parsePage(raw);
+      if (page == 0) {
+        comments.assignAll(parsed);
+      } else {
+        comments.addAll(parsed);
+      }
+      _page = page;
+      hasMore.value = raw.length == pageSize;
     } catch (e) {
       error.value = e.toString();
-      print('Error loading comments: $e');
     } finally {
       isLoading.value = false;
+      isLoadingMore.value = false;
     }
   }
-  
-  // Helper method to parse comment data
-  CommentModel _parseCommentData(Map<String, dynamic> data, String postId, {List<CommentModel>? replies}) {
-    return CommentModel(
-      id: data['id'] ?? '',
-      userId: data['userId'] ?? '',
-      userName: data['userName'] ?? 'Unknown User',
-      userAvatar: data['userAvatar'] ?? 'https://via.placeholder.com/150',
-      userHandle: data['userHandle'] ?? '@user',
-      content: data['content'] ?? '',
-      createdAt: data['createdAt'] != null 
-          ? DateTime.parse(data['createdAt']) 
-          : DateTime.now(),
-      likes: data['likesCount'] ?? 0,
-      replies: replies ?? [],
+
+  Future<List<CommentModel>> _parsePage(List<Map<String, dynamic>> raw) async {
+    return Future.wait(
+      raw.map((data) async {
+        final comment = _parseCommentData(data);
+        try {
+          final summary = await _commentService.getCommentReactionSummary(
+            comment.id,
+          );
+          _applyReactionSummary(comment, summary);
+        } catch (_) {}
+        return comment;
+      }),
     );
   }
-  
-  // Add a comment to the current post
+
+  CommentModel _parseCommentData(Map<String, dynamic> data) {
+    return CommentModel(
+      id: data['id']?.toString() ?? '',
+      postId: data['postId']?.toString() ?? currentPostId.value,
+      userId: (data['authorId'] ?? data['userId'] ?? '').toString(),
+      userName:
+          (data['authorName'] ?? data['userName'] ?? 'Unknown User').toString(),
+      userAvatar: (data['authorAvatar'] ?? data['userAvatar'] ?? '').toString(),
+      userHandle:
+          (data['authorUsername'] ?? data['userHandle'] ?? '').toString(),
+      content: (data['content'] ?? '').toString(),
+      createdAt:
+          DateTime.tryParse(data['createdAt']?.toString() ?? '') ??
+          DateTime.now(),
+      likes: (data['reactionCount'] as num?)?.toInt() ?? 0,
+      replyCount: (data['replyCount'] as num?)?.toInt() ?? 0,
+    );
+  }
+
+  void _applyReactionSummary(
+    CommentModel comment,
+    Map<String, dynamic> summary,
+  ) {
+    comment.likes = (summary['totalCount'] as num?)?.toInt() ?? comment.likes;
+    comment.isLiked = summary['myReaction'] != null;
+  }
+
   Future<CommentModel?> addComment({
     required String content,
     String? parentCommentId,
@@ -66,141 +100,135 @@ class CommentController extends GetxController {
       error.value = 'No active post selected';
       return null;
     }
-    
     isLoading.value = true;
     error.value = '';
-    
     try {
-      final commentData = await _commentService.addComment(
+      final data = await _commentService.addComment(
         postId: currentPostId.value,
         content: content,
         parentCommentId: parentCommentId,
       );
-      
-      // Create a new comment model
-      final newComment = _parseCommentData(commentData, currentPostId.value);
-      
-      // Add to the comments list appropriately
+      final created = _parseCommentData(data);
       if (parentCommentId == null) {
-        // Add as a top-level comment
-        comments.insert(0, newComment);
+        comments.insert(0, created);
       } else {
-        // Find the parent comment and add as a reply
-        final parentIndex = comments.indexWhere((c) => c.id == parentCommentId);
-        if (parentIndex != -1) {
-          comments[parentIndex].replies.add(newComment);
-          // Create a new list to trigger reactivity
+        final parent = _findComment(parentCommentId);
+        if (parent != null) {
+          parent.replies.add(created);
+          parent.replyCount++;
           comments.refresh();
         }
       }
-      
-      return newComment;
+      return created;
     } catch (e) {
       error.value = e.toString();
-      print('Error adding comment: $e');
       return null;
     } finally {
       isLoading.value = false;
     }
   }
-  
-  // Like a comment
-  Future<bool> likeComment(String commentId) async {
+
+  Future<void> loadReplies(CommentModel parent, {bool refresh = true}) async {
+    final loading = replyLoading.putIfAbsent(parent.id, () => false.obs);
+    final more = replyHasMore.putIfAbsent(parent.id, () => true.obs);
+    if (loading.value || (!refresh && !more.value)) return;
+    final page = refresh ? 0 : (_replyPages[parent.id] ?? 0) + 1;
+    loading.value = true;
     try {
-      final success = await _commentService.likeComment(
+      final raw = await _commentService.getReplies(
         currentPostId.value,
-        commentId,
+        parent.id,
+        page: page,
+        pageSize: pageSize,
       );
-      
-      if (success) {
-        _updateCommentLikeStatus(commentId, true);
+      final parsed = await _parsePage(raw);
+      if (refresh) {
+        parent.replies
+          ..clear()
+          ..addAll(parsed);
+      } else {
+        parent.replies.addAll(parsed);
       }
-      
-      return success;
+      _replyPages[parent.id] = page;
+      more.value = raw.length == pageSize;
+      comments.refresh();
     } catch (e) {
-      print('Error liking comment: $e');
-      return false;
+      error.value = e.toString();
+    } finally {
+      loading.value = false;
     }
   }
-  
-  // Unlike a comment
-  Future<bool> unlikeComment(String commentId) async {
+
+  Future<bool> toggleCommentReaction(CommentModel comment) async {
     try {
-      final success = await _commentService.unlikeComment(
-        currentPostId.value,
-        commentId,
-      );
-      
-      if (success) {
-        _updateCommentLikeStatus(commentId, false);
-      }
-      
-      return success;
-    } catch (e) {
-      print('Error unliking comment: $e');
-      return false;
-    }
-  }
-  
-  // Helper method to update like status in local comments list
-  void _updateCommentLikeStatus(String commentId, bool isLiked) {
-    // Search in top-level comments
-    final index = comments.indexWhere((c) => c.id == commentId);
-    if (index != -1) {
-      final comment = comments[index];
-      if (isLiked && !comment.isLiked) {
+      final result = await _commentService.toggleCommentReaction(comment.id);
+      final action = result['action']?.toString().toLowerCase();
+      if (action == 'created' || action == '1') {
         comment.likes++;
         comment.isLiked = true;
-      } else if (!isLiked && comment.isLiked) {
-        comment.likes--;
+      } else if (action == 'removed' || action == '3') {
+        comment.likes = (comment.likes - 1).clamp(0, 1 << 30).toInt();
         comment.isLiked = false;
       }
       comments.refresh();
-      return;
-    }
-    
-    // Search in replies if not found at top level
-    for (final comment in comments) {
-      final replyIndex = comment.replies.indexWhere((r) => r.id == commentId);
-      if (replyIndex != -1) {
-        final reply = comment.replies[replyIndex];
-        if (isLiked && !reply.isLiked) {
-          reply.likes++;
-          reply.isLiked = true;
-        } else if (!isLiked && reply.isLiked) {
-          reply.likes--;
-          reply.isLiked = false;
-        }
-        comments.refresh();
-        return;
-      }
+      return true;
+    } catch (_) {
+      return false;
     }
   }
-  
-  // Delete a comment
+
   Future<bool> deleteComment(String commentId) async {
     try {
       final success = await _commentService.deleteComment(
         currentPostId.value,
         commentId,
       );
-      
-      if (success) {
-        // Remove from local list
-        comments.removeWhere((c) => c.id == commentId);
-        
-        // Check in replies as well
-        for (final comment in comments) {
-          comment.replies.removeWhere((r) => r.id == commentId);
+      if (!success) return false;
+      for (final comment in comments) {
+        if (comment.id == commentId) {
+          comments.remove(comment);
+          break;
         }
-        
-        comments.refresh();
+        final nestedRemoved = _removeNested(comment, commentId);
+        if (nestedRemoved) break;
       }
-      
-      return success;
-    } catch (e) {
-      print('Error deleting comment: $e');
+      comments.refresh();
+      return true;
+    } catch (_) {
       return false;
     }
+  }
+
+  CommentModel? _findComment(String id) {
+    for (final comment in comments) {
+      if (comment.id == id) return comment;
+      for (final reply in comment.replies) {
+        final found = _findIn(reply, id);
+        if (found != null) return found;
+      }
+    }
+    return null;
+  }
+
+  CommentModel? _findIn(CommentModel node, String id) {
+    if (node.id == id) return node;
+    for (final child in node.replies) {
+      final found = _findIn(child, id);
+      if (found != null) return found;
+    }
+    return null;
+  }
+
+  bool _removeNested(CommentModel parent, String id) {
+    final index = parent.replies.indexWhere((reply) => reply.id == id);
+    if (index >= 0) {
+      parent.replies.removeAt(index);
+      parent.replyCount = (parent.replyCount - 1).clamp(0, 1 << 30).toInt();
+      return true;
+    }
+    for (final reply in parent.replies) {
+      if (_removeNested(reply, id)) return true;
+    }
+    return false;
   }
 }
