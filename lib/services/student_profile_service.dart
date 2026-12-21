@@ -1,17 +1,16 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
-import 'package:shared_preferences/shared_preferences.dart';
 import '../constants/api.dart';
 import '../models/student_profile_model.dart';
 import 'authenticated_http_client.dart';
+import 'auth_token_store.dart';
 
 class StudentProfileService {
   final String baseUrl = ApiConstants.baseUrl;
 
   // Helper method to get the auth token
   Future<String?> getAuthToken() async {
-    final prefs = await SharedPreferences.getInstance();
-    return prefs.getString('auth_token');
+    return AuthTokenStore.getAccessToken();
   }
 
   String _responseError(http.Response response) {
@@ -19,7 +18,9 @@ class StudentProfileService {
     try {
       final body = jsonDecode(message);
       if (body is Map<String, dynamic>) {
-        message = (body['message'] ?? body['title'] ?? body['detail'] ?? message).toString();
+        message =
+            (body['message'] ?? body['title'] ?? body['detail'] ?? message)
+                .toString();
         if (body['errors'] != null) message = '$message (${body['errors']})';
       }
     } catch (_) {}
@@ -56,10 +57,7 @@ class StudentProfileService {
     if (token == null || token.isEmpty) {
       throw Exception('Authentication token not found');
     }
-    return {
-      'Accept': 'application/json',
-      'Authorization': 'Bearer $token',
-    };
+    return {'Accept': 'application/json', 'Authorization': 'Bearer $token'};
   }
 
   bool _isSuccessfulFollowResponse(http.Response response) {
@@ -144,7 +142,9 @@ class StudentProfileService {
                 return StudentProfileModel.fromJson(data);
               }
             }
-            throw FormatException('Unexpected profile update response: ${response.body}');
+            throw FormatException(
+              'Unexpected profile update response: ${response.body}',
+            );
           } catch (e) {
             if (e.toString().contains('HTTP ${response.statusCode}:')) rethrow;
             print('Error parsing PUT response: $e');
@@ -158,7 +158,9 @@ class StudentProfileService {
         throw Exception(_responseError(response));
       }
     } catch (e, stackTrace) {
-      print('Exception updating profile (PUT /api/profile/me): $e\n$stackTrace');
+      print(
+        'Exception updating profile (PUT /api/profile/me): $e\n$stackTrace',
+      );
       rethrow;
     }
   }
@@ -383,7 +385,9 @@ class StudentProfileService {
     required int departmentOrProgramId,
     required int yearOfStudy,
   }) async {
-    print('Updating academic profile with data: institutionId=$institutionId, programId=$departmentOrProgramId, yearOfStudy=$yearOfStudy');
+    print(
+      'Updating academic profile with data: institutionId=$institutionId, programId=$departmentOrProgramId, yearOfStudy=$yearOfStudy',
+    );
 
     try {
       final token = await getAuthToken();
@@ -423,7 +427,9 @@ class StudentProfileService {
         try {
           return await getCurrentUserProfile();
         } catch (e, stackTrace) {
-          print('Academic update succeeded but profile refresh failed: $e\n$stackTrace');
+          print(
+            'Academic update succeeded but profile refresh failed: $e\n$stackTrace',
+          );
           return StudentProfileModel();
         }
       } else {

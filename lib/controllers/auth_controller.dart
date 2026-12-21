@@ -1,6 +1,7 @@
 import 'package:get/get.dart';
 import 'dart:async';
 import '../services/auth_service.dart';
+import '../services/authenticated_http_client.dart';
 import '../services/data_preload_service.dart';
 
 class AuthController extends GetxController {
@@ -18,6 +19,7 @@ class AuthController extends GetxController {
 
   // Timer for auto-checking auth status
   Timer? _authCheckTimer;
+  Future<void>? _authStatusCheck;
 
   // Check if user is authenticated on app start
   @override
@@ -38,10 +40,22 @@ class AuthController extends GetxController {
   }
 
   // Check if user has a valid token
-  Future<void> checkAuthStatus() async {
-    final token = await _authService.getToken();
+  Future<void> checkAuthStatus() {
+    final pending = _authStatusCheck;
+    if (pending != null) return pending;
+    late final Future<void> check;
+    check = _restoreSession().whenComplete(() {
+      if (identical(_authStatusCheck, check)) _authStatusCheck = null;
+    });
+    _authStatusCheck = check;
+    return check;
+  }
+
+  Future<void> _restoreSession() async {
     final wasAuthenticated = isAuthenticated.value;
-    isAuthenticated.value = token != null && token.isNotEmpty;
+    final refreshed = await AuthenticatedHttpClient.instance.refreshSession();
+    if (!refreshed) await _authService.clearToken();
+    isAuthenticated.value = refreshed;
 
     // If user is authenticated and this is first check, preload data
     if (isAuthenticated.value && !wasAuthenticated) {

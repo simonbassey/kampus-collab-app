@@ -19,11 +19,15 @@ class AuthenticatedHttpClient extends http.BaseClient {
   Future<bool>? _refreshInProgress;
   int _lastFailedTokenGeneration = -1;
 
+  /// Refresh a persisted session during startup before routing past the splash.
+  Future<bool> refreshSession() => _refreshTokensSingleFlight();
+
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
     final requestBytes = await request.finalize().toBytes();
     final tokenGenerationAtSend = AuthTokenStore.generation;
-    final shouldAttachAuth = _isApiRequest(request.url) && !_isPublicAuthRoute(request.url);
+    final shouldAttachAuth =
+        _isApiRequest(request.url) && !_isPublicAuthRoute(request.url);
     final accessToken = await AuthTokenStore.getAccessToken();
     final headers = Map<String, String>.from(request.headers);
     if (shouldAttachAuth && accessToken != null && accessToken.isNotEmpty) {
@@ -40,8 +44,7 @@ class AuthenticatedHttpClient extends http.BaseClient {
 
     // A different request may have completed refresh after this request was
     // sent but before its 401 arrived. Retry with those new tokens directly.
-    final alreadyRefreshed =
-        AuthTokenStore.generation != tokenGenerationAtSend;
+    final alreadyRefreshed = AuthTokenStore.generation != tokenGenerationAtSend;
     final refreshed = alreadyRefreshed || await _refreshTokensSingleFlight();
     if (!refreshed) {
       await _handleRefreshFailure();
@@ -80,12 +83,13 @@ class AuthenticatedHttpClient extends http.BaseClient {
     List<int> body,
     Map<String, String> headers,
   ) {
-    final request = http.Request(original.method, original.url)
-      ..headers.addAll(headers)
-      ..bodyBytes = body
-      ..followRedirects = original.followRedirects
-      ..maxRedirects = original.maxRedirects
-      ..persistentConnection = original.persistentConnection;
+    final request =
+        http.Request(original.method, original.url)
+          ..headers.addAll(headers)
+          ..bodyBytes = body
+          ..followRedirects = original.followRedirects
+          ..maxRedirects = original.maxRedirects
+          ..persistentConnection = original.persistentConnection;
     return _inner.send(request);
   }
 
@@ -123,8 +127,10 @@ class AuthenticatedHttpClient extends http.BaseClient {
       if (data is! Map) return false;
       final accessToken = data['accessToken'];
       final rotatedRefreshToken = data['refreshToken'];
-      if (accessToken is! String || accessToken.isEmpty ||
-          rotatedRefreshToken is! String || rotatedRefreshToken.isEmpty) {
+      if (accessToken is! String ||
+          accessToken.isEmpty ||
+          rotatedRefreshToken is! String ||
+          rotatedRefreshToken.isEmpty) {
         return false;
       }
 
