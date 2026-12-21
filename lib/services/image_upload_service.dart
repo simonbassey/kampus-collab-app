@@ -8,10 +8,11 @@ import 'package:get/get.dart';
 
 import '../constants/api.dart';
 import '../controllers/auth_controller.dart';
+import 'authenticated_http_client.dart';
 
 class ImageUploadService {
   ImageUploadService({http.Client? client, Future<String?> Function()? tokenProvider})
-    : _client = client ?? http.Client(),
+    : _client = client ?? AuthenticatedHttpClient.instance,
       _tokenProvider = tokenProvider;
 
   final http.Client _client;

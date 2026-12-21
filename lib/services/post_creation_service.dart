@@ -3,6 +3,7 @@ import 'package:http/http.dart' as http;
 import 'package:get/get.dart';
 import '../constants/api.dart';
 import '../controllers/auth_controller.dart';
+import 'authenticated_http_client.dart';
 
 class PostCreationService {
   final AuthController _authController = Get.find<AuthController>();
@@ -30,7 +31,7 @@ class PostCreationService {
       contentType = 'Image';
     }
 
-    final response = await http.post(
+    final response = await AuthenticatedHttpClient.instance.post(
       Uri.parse(ApiConstants.createPost),
       headers: {
         'Content-Type': 'application/json',
