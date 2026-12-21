@@ -314,18 +314,30 @@ class _FeedScreenState extends State<FeedScreen>
 
                       // Bottom padding at the end
                       if (index == _posts.length + 1) {
-                        return Obx(() => _postController.isLoadingMore.value
-                            ? const Padding(
-                                padding: EdgeInsets.symmetric(vertical: 12),
-                                child: Center(
-                                  child: SizedBox(
-                                    width: 18,
-                                    height: 18,
-                                    child: CircularProgressIndicator(strokeWidth: 2),
-                                  ),
+                        return Obx(() {
+                          if (_postController.isLoadingMore.value) {
+                            return const Padding(
+                              padding: EdgeInsets.symmetric(vertical: 12),
+                              child: Center(
+                                child: SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(strokeWidth: 2),
                                 ),
-                              )
-                            : const SizedBox.shrink());
+                              ),
+                            );
+                          }
+                          if (_postController.error.value.isNotEmpty &&
+                              _postController.hasMore) {
+                            return Center(
+                              child: TextButton(
+                                onPressed: () => _postController.loadFeed(showLoading: false),
+                                child: const Text('Could not load more posts. Tap to retry.'),
+                              ),
+                            );
+                          }
+                          return const SizedBox.shrink();
+                        });
                       }
 
                       if (index == _posts.length + 2) {

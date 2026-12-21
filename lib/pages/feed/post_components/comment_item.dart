@@ -4,6 +4,7 @@ import '../../../pages/profile/view_profile_page.dart';
 
 class CommentModel {
   final String id;
+  final String postId;
   final String userId;
   final String userName;
   final String userAvatar;
@@ -12,10 +13,12 @@ class CommentModel {
   final DateTime createdAt;
   int likes;
   bool isLiked;
+  int replyCount;
   final List<CommentModel> replies;
 
   CommentModel({
     required this.id,
+    this.postId = '',
     required this.userId,
     required this.userName,
     required this.userAvatar,
@@ -24,6 +27,7 @@ class CommentModel {
     required this.createdAt,
     this.likes = 0,
     this.isLiked = false,
+    this.replyCount = 0,
     this.replies = const [],
   });
 
@@ -41,37 +45,24 @@ class CommentModel {
       return 'now';
     }
   }
-
-  // Create a mock comment for testing
-  factory CommentModel.mock({
-    required String id,
-    required String content,
-    DateTime? createdAt,
-  }) {
-    return CommentModel(
-      id: id,
-      userId: 'user_$id',
-      userName: 'User $id',
-      userAvatar: 'https://randomuser.me/api/portraits/men/$id.jpg',
-      userHandle: '@user$id',
-      content: content,
-      createdAt:
-          createdAt ?? DateTime.now().subtract(Duration(hours: int.parse(id))),
-      likes: int.parse(id),
-    );
-  }
 }
 
 class CommentItem extends StatefulWidget {
   final CommentModel comment;
   final Function(CommentModel)? onReply;
   final bool showReplies;
+  final Future<void> Function(CommentModel)? onLoadReplies;
+  final Future<void> Function(CommentModel)? onLike;
+  final Future<void> Function(CommentModel)? onDelete;
 
   const CommentItem({
     Key? key,
     required this.comment,
     this.onReply,
     this.showReplies = false,
+    this.onLoadReplies,
+    this.onLike,
+    this.onDelete,
   }) : super(key: key);
 
   @override
@@ -80,6 +71,7 @@ class CommentItem extends StatefulWidget {
 
 class _CommentItemState extends State<CommentItem> {
   late CommentModel comment;
+  bool _isLoadingReplies = false;
 
   @override
   void initState() {
@@ -88,8 +80,7 @@ class _CommentItemState extends State<CommentItem> {
   }
 
   void _navigateToUserProfile(BuildContext context) {
-    // Create a mock post model from the comment data to pass to the profile screen
-    final mockPost = PostModel(
+    final authorPost = PostModel(
       id: comment.id,
       userId: comment.userId,
       userName: comment.userName,
@@ -101,7 +92,7 @@ class _CommentItemState extends State<CommentItem> {
       type: PostType.text,
     );
 
-    ViewProfilePage.showProfile(context, mockPost);
+    ViewProfilePage.showProfile(context, authorPost);
   }
 
   @override
@@ -229,6 +220,31 @@ class _CommentItemState extends State<CommentItem> {
             ],
           ),
           // Show replies if any
+          if (widget.onDelete != null)
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                onPressed: () => widget.onDelete!(comment),
+                child: const Text('Delete comment'),
+              ),
+            ),
+          if (comment.replyCount > comment.replies.length &&
+              widget.onLoadReplies != null)
+            TextButton(
+              onPressed: _isLoadingReplies ? null : _loadReplies,
+              child:
+                  _isLoadingReplies
+                      ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                      : Text(
+                        comment.replies.isEmpty
+                            ? 'View ${comment.replyCount} ${comment.replyCount == 1 ? 'reply' : 'replies'}'
+                            : 'View more replies',
+                      ),
+            ),
           if (widget.showReplies && comment.replies.isNotEmpty) ...[
             const SizedBox(height: 8.0),
             Padding(
@@ -239,7 +255,10 @@ class _CommentItemState extends State<CommentItem> {
                       return CommentItem(
                         comment: reply,
                         onReply: widget.onReply,
-                        showReplies: false, // Prevent deep nesting
+                        onLoadReplies: widget.onLoadReplies,
+                        onLike: widget.onLike,
+                        onDelete: widget.onDelete,
+                        showReplies: true,
                       );
                     }).toList(),
               ),
@@ -251,14 +270,12 @@ class _CommentItemState extends State<CommentItem> {
   }
 
   void _toggleLike() {
-    setState(() {
-      if (comment.isLiked) {
-        comment.likes--;
-        comment.isLiked = false;
-      } else {
-        comment.likes++;
-        comment.isLiked = true;
-      }
-    });
+    widget.onLike?.call(comment);
+  }
+
+  Future<void> _loadReplies() async {
+    setState(() => _isLoadingReplies = true);
+    await widget.onLoadReplies?.call(comment);
+    if (mounted) setState(() => _isLoadingReplies = false);
   }
 }

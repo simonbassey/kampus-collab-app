@@ -17,18 +17,12 @@ class PostService {
     int pageSize = 20,
   }) async {
     try {
-      final response = await _apiService.get(
-        '/api/posts/feed?page=$page&pageSize=$pageSize',
-      );
+      final uri = Uri.parse(
+        ApiConstants.postsFeed,
+      ).replace(queryParameters: {'page': '$page', 'pageSize': '$pageSize'});
+      final response = await _apiService.get(uri.toString());
       if (ApiConstants.isSuccessfulStatusCode(response.statusCode)) {
-        final dynamic data = json.decode(response.body);
-        if (data is Map && data['posts'] is List) {
-          final posts = (data['posts'] as List)
-              .map((item) => PostModel.fromJson(item))
-              .toList();
-          return (posts: posts, hasMore: data['hasMore'] == true);
-        }
-        throw const FormatException('Invalid feed response');
+        return _parseFeedResponse(response.body);
       }
       if (response.statusCode == 401) {
         _handleUnauthorized();
@@ -41,73 +35,69 @@ class PostService {
     }
   }
 
+  Future<({List<PostModel> posts, bool hasMore})> searchPosts({
+    required String searchTerm,
+    int page = 0,
+    int pageSize = 20,
+  }) async {
+    final uri = Uri.parse(ApiConstants.searchPosts).replace(
+      queryParameters: {
+        'searchTerm': searchTerm,
+        'page': '$page',
+        'pageSize': '$pageSize',
+      },
+    );
+    final response = await _apiService.get(uri.toString());
+    if (!ApiConstants.isSuccessfulStatusCode(response.statusCode)) {
+      throw Exception('Failed to search posts: ${response.statusCode}');
+    }
+    return _parseFeedResponse(response.body);
+  }
+
+  ({List<PostModel> posts, bool hasMore}) _parseFeedResponse(String body) {
+    final dynamic data = json.decode(body);
+    if (data is! Map || data['posts'] is! List) {
+      throw const FormatException('Invalid posts response');
+    }
+    final posts =
+        (data['posts'] as List)
+            .whereType<Map>()
+            .map((item) => PostModel.fromJson(Map<String, dynamic>.from(item)))
+            .toList();
+    return (posts: posts, hasMore: data['hasMore'] == true);
+  }
+
   // Get all posts - handle paginated API response
   Future<List<PostModel>> getPosts({int page = 0, int pageSize = 20}) async {
     try {
-      print('Fetching posts from API...');
-      final response = await _apiService.get(
-        '/api/posts?page=$page&pageSize=$pageSize',
-      );
-
-      print('GET Posts Response Status: ${response.statusCode}');
-      print('GET Posts Response Body: ${response.body}');
+      final uri = Uri.parse(
+        ApiConstants.getPosts,
+      ).replace(queryParameters: {'page': '$page', 'pageSize': '$pageSize'});
+      final response = await _apiService.get(uri.toString());
 
       if (ApiConstants.isSuccessfulStatusCode(response.statusCode)) {
         final dynamic data = json.decode(response.body);
 
-        // Handle paginated response format: {"posts": [], "totalCount": 0, "page": 0, "pageSize": 20, "hasMore": false}
         if (data is Map && data['posts'] is List) {
-          List<dynamic> postsList = data['posts'] as List;
-
-          print('Found ${postsList.length} posts from API');
-          print('Total count: ${data['totalCount']}');
-          print('Has more: ${data['hasMore']}');
-
-          if (postsList.isEmpty) {
-            print('No posts available from API');
-            return [];
-          }
-
-          // Convert to PostModel objects
-          return postsList
-              .map((postJson) => PostModel.fromJson(postJson))
+          return (data['posts'] as List)
+              .whereType<Map>()
+              .map(
+                (item) => PostModel.fromJson(Map<String, dynamic>.from(item)),
+              )
               .toList();
         }
-        // Fallback: Handle other response formats
-        else if (data is List) {
-          // If the API returns a direct list
-          return data.map((postJson) => PostModel.fromJson(postJson)).toList();
-        } else if (data is Map && data['data'] is List) {
-          // If the API returns a wrapper object with 'data' field containing posts
-          List<dynamic> postsList = data['data'] as List;
-          return postsList
-              .map((postJson) => PostModel.fromJson(postJson))
-              .toList();
-        } else {
-          // If no valid data format, return empty list instead of throwing
-          print(
-            'Invalid or empty response format for posts: ${data.runtimeType}',
-          );
-          return [];
-        }
+        throw const FormatException('Invalid posts response');
       } else if (response.statusCode == 401) {
         // Unauthorized - token expired or invalid
         print('401 Unauthorized: Logging out user...');
         _handleUnauthorized();
         throw Exception('Session expired. Please log in again.');
-      } else if (response.statusCode == 404) {
-        // No posts found - empty list instead of error
-        print('No posts found (404)');
-        return [];
       } else {
-        print('Failed to load posts: Status code ${response.statusCode}');
-        print('Response body: ${response.body}');
-        return [];
+        throw Exception('Failed to load posts: ${response.statusCode}');
       }
     } catch (e) {
       print('Error getting posts: $e');
-      // Return empty list to allow mock data fallback
-      return [];
+      rethrow;
     }
   }
 
@@ -184,7 +174,9 @@ class PostService {
               postData.addAll(Map<String, dynamic>.from(data));
             }
           } catch (e) {
-            print('Created post response could not be parsed; using request data: $e');
+            print(
+              'Created post response could not be parsed; using request data: $e',
+            );
           }
         }
 
@@ -202,12 +194,38 @@ class PostService {
     }
   }
 
+  Future<void> updatePost({
+    required String postId,
+    required String content,
+    required List<String> mediaUrls,
+    required String audience,
+  }) async {
+    final response = await _apiService.put(
+      '/api/posts/$postId',
+      json.encode({
+        'content': content,
+        'mediaUrls': mediaUrls,
+        'audience': audience,
+      }),
+    );
+    if (!ApiConstants.isSuccessfulStatusCode(response.statusCode)) {
+      throw Exception('Failed to update post: ${response.statusCode}');
+    }
+  }
+
+  Future<void> deletePost(String postId) async {
+    final response = await _apiService.delete('/api/posts/$postId');
+    if (!ApiConstants.isSuccessfulStatusCode(response.statusCode)) {
+      throw Exception('Failed to delete post: ${response.statusCode}');
+    }
+    // DELETE returns 204 No Content; do not attempt to decode a response body.
+  }
+
   // Like a post
   Future<bool> likePost(String postId) async {
     try {
-      final response = await _apiService.post('/api/posts/$postId/like', null);
-
-      return ApiConstants.isSuccessfulStatusCode(response.statusCode);
+      await reactToPost(postId);
+      return true;
     } catch (e) {
       print('Error liking post: $e');
       return false;
@@ -217,40 +235,120 @@ class PostService {
   // Unlike a post
   Future<bool> unlikePost(String postId) async {
     try {
-      final response = await _apiService.delete('/api/posts/$postId/like');
-
-      return ApiConstants.isSuccessfulStatusCode(response.statusCode);
+      // The backend reaction endpoint toggles the current reaction when the
+      // same reaction type is submitted again.
+      await reactToPost(postId);
+      return true;
     } catch (e) {
       print('Error unliking post: $e');
       return false;
     }
   }
 
-  // Bookmark a post
-  Future<bool> bookmarkPost(String postId) async {
-    try {
-      final response = await _apiService.post(
-        '/api/posts/$postId/bookmark',
-        null,
-      );
-
-      return ApiConstants.isSuccessfulStatusCode(response.statusCode);
-    } catch (e) {
-      print('Error bookmarking post: $e');
-      return false;
+  Future<Map<String, dynamic>> reactToPost(String postId) async {
+    final response = await _apiService.post(
+      '/api/posts/$postId/reactions',
+      json.encode({'reactionType': 'Like'}),
+    );
+    if (!ApiConstants.isSuccessfulStatusCode(response.statusCode)) {
+      throw Exception('Failed to update post reaction: ${response.statusCode}');
     }
+    final decoded = json.decode(response.body);
+    final data =
+        decoded is Map && decoded['data'] is Map ? decoded['data'] : decoded;
+    if (data is! Map)
+      throw const FormatException('Invalid post reaction response');
+    return Map<String, dynamic>.from(data);
   }
 
-  // Remove bookmark
-  Future<bool> unbookmarkPost(String postId) async {
-    try {
-      final response = await _apiService.delete('/api/posts/$postId/bookmark');
-
-      return ApiConstants.isSuccessfulStatusCode(response.statusCode);
-    } catch (e) {
-      print('Error removing bookmark: $e');
-      return false;
+  Future<Map<String, dynamic>> getPostReactionSummary(String postId) async {
+    final response = await _apiService.get(
+      '/api/posts/$postId/reactions/summary',
+    );
+    if (!ApiConstants.isSuccessfulStatusCode(response.statusCode)) {
+      throw Exception('Failed to load post reactions: ${response.statusCode}');
     }
+    final decoded = json.decode(response.body);
+    final data =
+        decoded is Map && decoded['data'] is Map ? decoded['data'] : decoded;
+    if (data is! Map) throw const FormatException('Invalid reaction summary');
+    return Map<String, dynamic>.from(data);
+  }
+
+  Future<Map<String, dynamic>> reactToComment(String commentId) async {
+    final response = await _apiService.post(
+      '/api/comments/$commentId/reactions',
+      json.encode({'reactionType': 'Like'}),
+    );
+    if (!ApiConstants.isSuccessfulStatusCode(response.statusCode)) {
+      throw Exception('Failed to react to comment: ${response.statusCode}');
+    }
+    final decoded = json.decode(response.body);
+    final data =
+        decoded is Map && decoded['data'] is Map ? decoded['data'] : decoded;
+    return Map<String, dynamic>.from(data as Map);
+  }
+
+  Future<Map<String, dynamic>> getCommentReactionSummary(
+    String commentId,
+  ) async {
+    final response = await _apiService.get(
+      '/api/comments/$commentId/reactions/summary',
+    );
+    if (!ApiConstants.isSuccessfulStatusCode(response.statusCode)) {
+      throw Exception(
+        'Failed to load comment reactions: ${response.statusCode}',
+      );
+    }
+    final decoded = json.decode(response.body);
+    final data =
+        decoded is Map && decoded['data'] is Map ? decoded['data'] : decoded;
+    return Map<String, dynamic>.from(data as Map);
+  }
+
+  Future<({List<PostModel> posts, bool hasMore})> getRelatedPosts(
+    String postId,
+    String relation, {
+    int page = 0,
+    int pageSize = 20,
+  }) async {
+    final uri = Uri.parse(
+      '/api/posts/$postId/$relation',
+    ).replace(queryParameters: {'page': '$page', 'pageSize': '$pageSize'});
+    final response = await _apiService.get(uri.toString());
+    if (!ApiConstants.isSuccessfulStatusCode(response.statusCode)) {
+      throw Exception('Failed to load $relation: ${response.statusCode}');
+    }
+    return _parseFeedResponse(response.body);
+  }
+
+  Future<PostModel> createRepost(String postId, {String? quote}) async {
+    final isQuote = quote != null;
+    final response = await _apiService.post(
+      ApiConstants.createPost,
+      json.encode({
+        'content': quote ?? '',
+        'contentType': 'Text',
+        'mediaUrls': <String>[],
+        'audience': 'Public',
+        'parentId': int.parse(postId),
+        'postType': isQuote ? 'Quote' : 'Repost',
+      }),
+    );
+    if (!ApiConstants.isSuccessfulStatusCode(response.statusCode)) {
+      throw Exception(
+        'Failed to ${isQuote ? 'quote' : 'repost'}: ${response.statusCode}',
+      );
+    }
+    final decoded =
+        response.body.trim().isEmpty
+            ? <String, dynamic>{}
+            : json.decode(response.body);
+    final data =
+        decoded is Map && decoded['data'] is Map ? decoded['data'] : decoded;
+    if (data is! Map)
+      throw const FormatException('Invalid created post response');
+    return PostModel.fromJson(Map<String, dynamic>.from(data));
   }
 
   // Handle 401 Unauthorized - logout user

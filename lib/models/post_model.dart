@@ -6,10 +6,10 @@ enum PostType { text, image, link }
 enum ContentType { Text, Image, Video, Link }
 
 // Post audience type from API
-enum PostAudience { Public, Private, Friends }
+enum PostAudience { Public, Private, FollowersOnly, Restricted }
 
 // Post type from API
-enum ApiPostType { Original, Repost, Comment }
+enum ApiPostType { Original, Repost, Quote }
 
 class PostModel {
   final String id;
@@ -21,7 +21,8 @@ class PostModel {
   final String? institutionName;
   final String? institutionAcronym;
   final String? institutionLogoUrl;
-  final String content;
+  String content;
+  String audience;
   final List<String> images;
   final DateTime createdAt;
   int likes;
@@ -30,7 +31,6 @@ class PostModel {
   final PostType type;
   final String? link;
   bool isLiked = false;
-  bool isBookmarked = false;
 
   PostModel({
     required this.id,
@@ -43,6 +43,7 @@ class PostModel {
     this.institutionAcronym,
     this.institutionLogoUrl,
     required this.content,
+    this.audience = 'Public',
     this.images = const [],
     required this.createdAt,
     this.likes = 0,
@@ -55,8 +56,22 @@ class PostModel {
   // Convert API JSON response to PostModel - using simplified structure
   // We'll have to fill in missing fields with mock data for UI display
   factory PostModel.fromJson(Map<String, dynamic> json) {
+    String enumValue(dynamic value, Map<int, String> names, String fallback) {
+      if (value is int) return names[value] ?? fallback;
+      if (value is String && value.isNotEmpty) {
+        return value[0].toUpperCase() + value.substring(1);
+      }
+      return fallback;
+    }
+
     // Convert API content type to our app's PostType
-    PostType getPostType(String? contentType) {
+    PostType getPostType(dynamic rawContentType) {
+      final contentType = enumValue(rawContentType, const {
+        1: 'Text',
+        2: 'Image',
+        3: 'Video',
+        4: 'Link',
+      }, 'Text');
       switch (contentType) {
         case 'Image':
         case 'Video':
@@ -86,7 +101,14 @@ class PostModel {
             print('Error parsing mediaUrls JSON: $e');
           }
         }
-        // Single URL string
+        // The post entity stores media URLs as a comma-separated string.
+        if (mediaUrls.contains(',')) {
+          return mediaUrls
+              .split(',')
+              .map((url) => url.trim())
+              .where((url) => url.isNotEmpty)
+              .toList();
+        }
         return mediaUrls.isNotEmpty ? [mediaUrls] : [];
       } else if (mediaUrls is List) {
         return mediaUrls.map((url) => url.toString()).toList();
@@ -96,24 +118,32 @@ class PostModel {
     }
 
     // Generate a random ID if not present
-    String id =
-        json['id']?.toString() ??
-        DateTime.now().millisecondsSinceEpoch.toString();
+    final id = json['id']?.toString() ?? '';
 
     // Map API field names to our model field names
     String userId =
-        json['creatorId']?.toString() ?? json['userId']?.toString() ?? 'user1';
-    String userName = json['creatorName'] ?? json['userName'] ?? 'Campus User';
-    String? userAvatar = json['creatorAvatar'] ?? json['userAvatar'];
+        json['creatorId']?.toString() ?? json['userId']?.toString() ?? '';
+    final userName = (json['creatorName'] ?? json['userName'] ?? '').toString();
+    final userAvatar =
+        (json['creatorAvatar'] ?? json['userAvatar'])?.toString();
 
     // Generate user handle from name or email if not provided
     String userHandle =
-        json['userHandle'] ?? '@${userName.toLowerCase().replaceAll(' ', '')}';
+        json['creatorUsername']?.toString() ??
+        json['userHandle']?.toString() ??
+        '';
+    final audience = enumValue(json['audience'], const {
+      1: 'Public',
+      2: 'Private',
+      3: 'FollowersOnly',
+      4: 'Restricted',
+    }, 'Public');
 
     // Extract reaction/engagement counts
-    int likes = json['reactionCount'] ?? json['likesCount'] ?? 0;
-    int comments = json['commentCount'] ?? json['commentsCount'] ?? 0;
-    int shares = json['repostCount'] ?? json['sharesCount'] ?? 0;
+    final likes = (json['reactionCount'] ?? json['likesCount'] ?? 0) as num;
+    final comments =
+        (json['commentCount'] ?? json['commentsCount'] ?? 0) as num;
+    final shares = (json['repostCount'] ?? json['sharesCount'] ?? 0) as num;
 
     return PostModel(
       // Use available fields from API
@@ -123,19 +153,21 @@ class PostModel {
       // Use empty string as fallback instead of generating URL - UI will show icon
       userAvatar: userAvatar ?? '',
       userHandle: userHandle,
-      userRole: json['userRole']?.toString() ?? '',
+      userRole: '',
       institutionName: json['institutionName']?.toString(),
       institutionAcronym: json['institutionAcronym']?.toString(),
       institutionLogoUrl: json['institutionLogoUrl']?.toString(),
-      content: json['content'] ?? '',
+      content: (json['content'] ?? '').toString(),
+      audience: audience,
       images: parseMediaUrls(json['mediaUrls']),
       createdAt:
           json['createdAt'] != null
-              ? DateTime.parse(json['createdAt'])
+              ? DateTime.tryParse(json['createdAt'].toString()) ??
+                  DateTime.now()
               : DateTime.now(),
-      likes: likes,
-      comments: comments,
-      shares: shares,
+      likes: likes.toInt(),
+      comments: comments.toInt(),
+      shares: shares.toInt(),
       type: getPostType(json['contentType']),
       link: json['link'],
     );
@@ -158,8 +190,7 @@ class PostModel {
       'content': content,
       'contentType': getContentType(),
       'mediaUrls': images,
-      'audience': 'Public',
-      'parentId': 0, // Default to 0 for non-replies
+      'audience': audience,
       'postType': 'Original',
     };
   }

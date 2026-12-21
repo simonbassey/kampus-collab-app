@@ -5,7 +5,15 @@ import 'package:get/get.dart';
 import 'authenticated_http_client.dart';
 
 class ApiService {
-  final String baseUrl = ApiConstants.baseUrl;
+  Uri _url(String endpoint) {
+    final parsed = Uri.tryParse(endpoint);
+    if (parsed != null && parsed.hasScheme) {
+      return parsed.replace(path: parsed.path.replaceAll(RegExp(r'/+'), '/'));
+    }
+    final base = ApiConstants.baseUrl.replaceFirst(RegExp(r'/+$'), '');
+    final path = endpoint.startsWith('/') ? endpoint : '/$endpoint';
+    return Uri.parse('$base$path');
+  }
   
   // Get the auth controller for token management
   AuthController? get _authController => 
@@ -31,7 +39,7 @@ class ApiService {
 
   // GET request
   Future<http.Response> get(String endpoint) async {
-    final url = Uri.parse('$baseUrl$endpoint');
+    final url = _url(endpoint);
     final headers = await _getHeaders();
     
     return await AuthenticatedHttpClient.instance.get(url, headers: headers);
@@ -39,7 +47,7 @@ class ApiService {
 
   // POST request
   Future<http.Response> post(String endpoint, dynamic body) async {
-    final url = Uri.parse('$baseUrl$endpoint');
+    final url = _url(endpoint);
     final headers = await _getHeaders();
     
     return await AuthenticatedHttpClient.instance.post(
@@ -51,7 +59,7 @@ class ApiService {
 
   // PUT request
   Future<http.Response> put(String endpoint, dynamic body) async {
-    final url = Uri.parse('$baseUrl$endpoint');
+    final url = _url(endpoint);
     final headers = await _getHeaders();
     
     return await AuthenticatedHttpClient.instance.put(
@@ -63,7 +71,7 @@ class ApiService {
 
   // DELETE request
   Future<http.Response> delete(String endpoint) async {
-    final url = Uri.parse('$baseUrl$endpoint');
+    final url = _url(endpoint);
     final headers = await _getHeaders();
     
     return await AuthenticatedHttpClient.instance.delete(url, headers: headers);

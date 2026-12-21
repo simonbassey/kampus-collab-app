@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import '../../../models/post_model.dart';
 import '../../../controllers/post_controller.dart';
+import '../../../controllers/student_profile_controller.dart';
 import '../../../widgets/rich_text_content.dart';
 import '../../../widgets/url_link_preview.dart';
 import '../../../widgets/safe_network_image.dart';
@@ -28,6 +29,12 @@ class _PostBaseState extends State<PostBase> {
   late PostModel post;
   late PostController _postController;
   String? _detectedUrl;
+  bool _isSavingPost = false;
+
+  bool get _isAuthor =>
+      Get.isRegistered<StudentProfileController>() &&
+      Get.find<StudentProfileController>().studentProfile.value?.userId ==
+          post.userId;
 
   @override
   void initState() {
@@ -229,42 +236,14 @@ class _PostBaseState extends State<PostBase> {
   }
 
   void _handleLike() async {
-    // Optimistic update for responsive UI
-    setState(() {
-      if (post.isLiked) {
-        post.likes--;
-        post.isLiked = false;
-      } else {
-        post.likes++;
-        post.isLiked = true;
-      }
-    });
-
     try {
-      // Call API in the background
-      bool success;
-      if (post.isLiked) {
-        success = await _postController.likePost(post.id);
-      } else {
-        success = await _postController.unlikePost(post.id);
-      }
-
-      // If API call failed, revert the optimistic update
+      final success = await _postController.togglePostLike(post);
       if (!success) {
-        setState(() {
-          if (post.isLiked) {
-            post.likes--;
-            post.isLiked = false;
-          } else {
-            post.likes++;
-            post.isLiked = true;
-          }
-        });
-
-        // Show error message
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Failed to update like status')),
+          const SnackBar(content: Text('Failed to update reaction')),
         );
+      } else if (mounted) {
+        setState(() {});
       }
     } catch (e) {
       print('Error handling like: $e');
@@ -279,60 +258,15 @@ class _PostBaseState extends State<PostBase> {
     }
   }
 
-  void _handleShare() {
-    // Show share options
-    setState(() {
-      post.shares++;
-    });
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(const SnackBar(content: Text('Post shared!')));
-  }
-
-  // Bookmark functionality - not currently used in UI
-  // ignore: unused_element
-  void _handleBookmark() async {
-    // Optimistic update for responsive UI
-    final wasBookmarked = post.isBookmarked;
-    setState(() {
-      post.isBookmarked = !wasBookmarked;
-    });
-
-    // Show feedback to user
-    if (post.isBookmarked) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Post saved to bookmarks')));
-    } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Post removed from bookmarks')),
-      );
-    }
-
-    try {
-      // Call API in the background
-      bool success;
-      if (post.isBookmarked) {
-        success = await _postController.bookmarkPost(post.id);
-      } else {
-        success = await _postController.unbookmarkPost(post.id);
-      }
-
-      // If API call failed, revert the optimistic update
-      if (!success) {
-        setState(() {
-          post.isBookmarked = wasBookmarked;
-        });
-
-        // Show error message
-        ScaffoldMessenger.of(context).clearSnackBars();
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Failed to update bookmark status')),
-        );
-      }
-    } catch (e) {
-      print('Error handling bookmark: $e');
-    }
+  Future<void> _handleShare() async {
+    final success = await _postController.createRepost(post.id);
+    if (!mounted) return;
+    if (success) setState(() {});
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(success ? 'Post reposted' : 'Could not repost post'),
+      ),
+    );
   }
 
   void _navigateToUserProfile() {
@@ -357,42 +291,112 @@ class _PostBaseState extends State<PostBase> {
                     _navigateToUserProfile();
                   },
                 ),
-                ListTile(
-                  leading: const Icon(Icons.report_outlined),
-                  title: const Text('Report post'),
-                  onTap: () {
-                    Navigator.pop(context);
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Post reported')),
-                    );
-                  },
-                ),
-                ListTile(
-                  leading: const Icon(Icons.block),
-                  title: const Text('Block user'),
-                  onTap: () {
-                    Navigator.pop(context);
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('User blocked')),
-                    );
-                  },
-                ),
-                if (post.userId == '1') // Assuming '1' is the current user's ID
+                if (_isAuthor) ...[
+                  ListTile(
+                    leading: const Icon(Icons.edit_outlined),
+                    title: const Text('Edit post'),
+                    onTap: () {
+                      Navigator.pop(context);
+                      _editPost();
+                    },
+                  ),
                   ListTile(
                     leading: const Icon(Icons.delete_outline),
                     title: const Text('Delete post'),
                     onTap: () {
                       Navigator.pop(context);
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Post deleted')),
-                      );
-                      // Here you would call a callback to delete the post from the list
+                      _deletePost();
                     },
                   ),
+                ],
               ],
             ),
           ),
     );
+  }
+
+  Future<void> _editPost() async {
+    if (_isSavingPost) return;
+    final editor = TextEditingController(text: post.content);
+    final content = await showDialog<String>(
+      context: context,
+      builder:
+          (dialogContext) => AlertDialog(
+            title: const Text('Edit post'),
+            content: TextField(
+              controller: editor,
+              autofocus: true,
+              maxLength: 300,
+              maxLines: 5,
+              decoration: const InputDecoration(border: OutlineInputBorder()),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('Cancel'),
+              ),
+              TextButton(
+                onPressed:
+                    () => Navigator.pop(dialogContext, editor.text.trim()),
+                child: const Text('Save'),
+              ),
+            ],
+          ),
+    );
+    editor.dispose();
+    if (content == null || content.isEmpty || content == post.content) return;
+    setState(() => _isSavingPost = true);
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('Updating post...')));
+    final success = await _postController.editPost(post, content);
+    if (!mounted) return;
+    setState(() => _isSavingPost = false);
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(success ? 'Post updated' : 'Could not update post'),
+      ),
+    );
+  }
+
+  Future<void> _deletePost() async {
+    if (_isSavingPost) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder:
+          (dialogContext) => AlertDialog(
+            title: const Text('Delete post?'),
+            content: const Text('This post will be removed from the feed.'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: const Text('Cancel'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, true),
+                child: const Text('Delete'),
+              ),
+            ],
+          ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _isSavingPost = true);
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('Deleting post...')));
+    final success = await _postController.deletePost(post);
+    if (!mounted) return;
+    setState(() => _isSavingPost = false);
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(success ? 'Post deleted' : 'Could not delete post'),
+      ),
+    );
+    if (success && widget.isInDetailScreen && Navigator.of(context).canPop()) {
+      Navigator.of(context).pop();
+    }
   }
 
   Widget _buildInteractionButton(

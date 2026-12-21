@@ -1,6 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:get/get.dart';
+import 'dart:async';
+import '../../../controllers/post_controller.dart';
+import '../../../models/post_model.dart';
+import '../post_components/text_post.dart';
+import '../post_components/image_post.dart';
+import '../post_components/link_post.dart';
 
 class FeedSearchScreen extends StatefulWidget {
   const FeedSearchScreen({Key? key}) : super(key: key);
@@ -13,7 +19,15 @@ class _FeedSearchScreenState extends State<FeedSearchScreen> {
   final TextEditingController _searchController = TextEditingController();
   final FocusNode _searchFocus = FocusNode();
   bool _isSearching = false;
-  List<String> _searchResults = [];
+  bool _isLoadingSearch = false;
+  List<PostModel> _searchResults = [];
+  String _searchError = '';
+  Timer? _searchDebounce;
+  int _searchRequest = 0;
+  final PostController _postController =
+      Get.isRegistered<PostController>()
+          ? Get.find<PostController>()
+          : Get.put(PostController());
 
   // Mock categories for demonstration
   final List<String> _categories = [
@@ -30,25 +44,30 @@ class _FeedSearchScreenState extends State<FeedSearchScreen> {
   @override
   void initState() {
     super.initState();
-    
+
     // Check if there are arguments passed from navigation
     Future.delayed(Duration.zero, () {
       final args = Get.arguments;
       if (args != null && args is Map) {
         final searchQuery = args['searchQuery'] as String?;
         final type = args['type'] as String?;
-        
+
         if (searchQuery != null && searchQuery.isNotEmpty) {
           // Populate search bar with the query
-          final prefix = type == 'hashtag' ? '#' : type == 'mention' ? '@' : '';
+          final prefix =
+              type == 'hashtag'
+                  ? '#'
+                  : type == 'mention'
+                  ? '@'
+                  : '';
           _searchController.text = '$prefix$searchQuery';
-          
+
           // Perform search immediately
           _performSearch(_searchController.text);
         }
       }
     });
-    
+
     // Focus on search field when screen opens
     Future.delayed(const Duration(milliseconds: 300), () {
       _searchFocus.requestFocus();
@@ -59,27 +78,63 @@ class _FeedSearchScreenState extends State<FeedSearchScreen> {
   void dispose() {
     _searchController.dispose();
     _searchFocus.dispose();
+    _searchDebounce?.cancel();
     super.dispose();
   }
 
   void _performSearch(String query) {
-    // This would be replaced with actual search functionality
+    _searchRequest++;
+    _searchDebounce?.cancel();
+    final term = query.trim();
     if (query.trim().isEmpty) {
       setState(() {
         _isSearching = false;
+        _isLoadingSearch = false;
         _searchResults = [];
+        _searchError = '';
       });
       return;
     }
 
-    // Mock search results based on the query
     setState(() {
       _isSearching = true;
-      _searchResults = List.generate(
-        5,
-        (index) => 'Result for "$query" #${index + 1}',
-      );
+      _isLoadingSearch = true;
+      _searchResults = [];
+      _searchError = '';
     });
+    _searchDebounce = Timer(
+      const Duration(milliseconds: 350),
+      () => _runSearch(term),
+    );
+  }
+
+  Future<void> _runSearch(String term) async {
+    final request = ++_searchRequest;
+    try {
+      final posts = await _postController.searchPosts(term);
+      if (!mounted || request != _searchRequest) return;
+      setState(() {
+        _searchResults = posts;
+        _isLoadingSearch = false;
+      });
+    } catch (e) {
+      if (!mounted || request != _searchRequest) return;
+      setState(() {
+        _searchError = e.toString();
+        _isLoadingSearch = false;
+      });
+    }
+  }
+
+  Widget _postCard(PostModel post) {
+    switch (post.type) {
+      case PostType.text:
+        return TextPost(post: post);
+      case PostType.image:
+        return ImagePost(post: post);
+      case PostType.link:
+        return LinkPost(post: post);
+    }
   }
 
   @override
@@ -113,12 +168,40 @@ class _FeedSearchScreenState extends State<FeedSearchScreen> {
           onChanged: _performSearch,
         ),
       ),
-      body: _isSearching ? _buildSearchResults() : _buildSuggestedContent(),
+      body: Obx(() {
+        _postController.deletedPostIds.length;
+        return _isSearching ? _buildSearchResults() : _buildSuggestedContent();
+      }),
     );
   }
 
   Widget _buildSearchResults() {
-    if (_searchResults.isEmpty) {
+    if (_searchError.isNotEmpty) {
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              'Unable to search posts. Please try again.',
+              style: TextStyle(color: Colors.grey[700]),
+            ),
+            const SizedBox(height: 12),
+            TextButton(
+              onPressed: () => _performSearch(_searchController.text),
+              child: const Text('Try Again'),
+            ),
+          ],
+        ),
+      );
+    }
+    final visibleResults =
+        _searchResults
+            .where((post) => !_postController.deletedPostIds.contains(post.id))
+            .toList();
+    if (visibleResults.isEmpty) {
+      if (_isLoadingSearch) {
+        return const Center(child: CircularProgressIndicator());
+      }
       return Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -140,19 +223,13 @@ class _FeedSearchScreenState extends State<FeedSearchScreen> {
     }
 
     return ListView.separated(
-      padding: const EdgeInsets.all(16),
-      itemCount: _searchResults.length,
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      itemCount: visibleResults.length,
       separatorBuilder: (context, index) => const Divider(),
       itemBuilder: (context, index) {
-        return ListTile(
-          title: Text(_searchResults[index]),
-          leading: CircleAvatar(
-            backgroundColor: Colors.grey[200],
-            child: const Icon(Icons.article, color: Colors.grey),
-          ),
-          onTap: () {
-            // Navigate to the post or profile
-          },
+        return Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: _postCard(visibleResults[index]),
         );
       },
     );

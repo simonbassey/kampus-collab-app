@@ -12,7 +12,7 @@ class ApiConstants {
   static const String baseUrl = String.fromEnvironment(
     'API_BASE_URL',
     defaultValue:
-        'https://kampus-collab-btbxgab6b4fddje7.westeurope-01.azurewebsites.net/',
+        'https://kampus-collab-btbxgab6b4fddje7.westeurope-01.azurewebsites.net',
   );
   static const String apiPrefix = '$baseUrl/api';
 
@@ -48,6 +48,8 @@ class ApiConstants {
   static const String getPosts = '$apiPrefix/posts';
   static const String createPost = '$apiPrefix/posts';
   static const String getPostById = '$apiPrefix/posts/{id}';
+  static const String postsFeed = '$apiPrefix/posts/feed';
+  static const String searchPosts = '$apiPrefix/posts/search';
 
   // Student Profile endpoints
   static const String createStudentProfile =

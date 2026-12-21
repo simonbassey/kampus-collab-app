@@ -16,6 +16,8 @@ class PostController extends GetxController {
   bool hasMore = true;
   RxBool isLoadingMore = false.obs;
   final Map<String, PostModel> _locallyInsertedPosts = <String, PostModel>{};
+  final Set<String> _mutatingPostIds = <String>{};
+  final RxSet<String> deletedPostIds = <String>{}.obs;
 
   Future<void> loadFeed({bool refresh = false, bool showLoading = true}) async {
     if (isLoading.value || isLoadingMore.value) return;
@@ -33,13 +35,20 @@ class PostController extends GetxController {
         page: requestedPage,
         pageSize: feedPageSize,
       );
+      final fetchedPosts =
+          result.posts
+              .where((post) => !deletedPostIds.contains(post.id))
+              .toList();
+      await _hydratePostReactions(fetchedPosts);
       if (refresh || requestedPage == 0) {
-        final serverIds = result.posts.map((post) => post.id).toSet();
+        final serverIds = fetchedPosts.map((post) => post.id).toSet();
         _locallyInsertedPosts.removeWhere((id, _) => serverIds.contains(id));
-        posts.assignAll([..._locallyInsertedPosts.values, ...result.posts]);
+        posts.assignAll([..._locallyInsertedPosts.values, ...fetchedPosts]);
       } else {
         final existingIds = posts.map((post) => post.id).toSet();
-        posts.addAll(result.posts.where((post) => !existingIds.contains(post.id)));
+        posts.addAll(
+          fetchedPosts.where((post) => !existingIds.contains(post.id)),
+        );
       }
       feedPage = requestedPage;
       hasMore = result.hasMore;
@@ -49,6 +58,113 @@ class PostController extends GetxController {
     } finally {
       isLoading.value = false;
       isLoadingMore.value = false;
+    }
+  }
+
+  Future<List<PostModel>> searchPosts(String searchTerm, {int page = 0}) {
+    return _postService
+        .searchPosts(searchTerm: searchTerm, page: page, pageSize: feedPageSize)
+        .then((result) async {
+          await _hydratePostReactions(result.posts);
+          return result.posts;
+        });
+  }
+
+  Future<void> _hydratePostReactions(List<PostModel> items) async {
+    await Future.wait(
+      items.map((post) async {
+        if (post.id.isEmpty) return;
+        try {
+          final summary = await _postService.getPostReactionSummary(post.id);
+          post.likes = (summary['totalCount'] as num?)?.toInt() ?? post.likes;
+          post.isLiked = summary['myReaction'] != null;
+        } catch (_) {}
+      }),
+    );
+  }
+
+  Future<({List<PostModel> posts, bool hasMore})> getRelatedPosts(
+    String postId,
+    String relation, {
+    int page = 0,
+  }) async {
+    final result = await _postService.getRelatedPosts(
+      postId,
+      relation,
+      page: page,
+    );
+    await _hydratePostReactions(result.posts);
+    return result;
+  }
+
+  void adjustCommentCount(String postId, int difference) {
+    final post = _findPost(postId);
+    if (post == null) return;
+    post.comments = (post.comments + difference).clamp(0, 1 << 30).toInt();
+    posts.refresh();
+    userPosts.refresh();
+  }
+
+  Future<bool> createRepost(String postId, {String? quote}) async {
+    try {
+      await _postService.createRepost(postId, quote: quote);
+      final original = _findPost(postId);
+      if (original != null && quote == null) {
+        original.shares++;
+        posts.refresh();
+      }
+      await loadFeed(refresh: true, showLoading: false);
+      return true;
+    } catch (e) {
+      error.value = e.toString();
+      return false;
+    }
+  }
+
+  Future<bool> editPost(PostModel post, String content) async {
+    if (!_mutatingPostIds.add(post.id)) return false;
+    try {
+      await _postService.updatePost(
+        postId: post.id,
+        content: content,
+        mediaUrls: post.images,
+        audience: post.audience,
+      );
+      post.content = content;
+      for (final item in [
+        ...posts,
+        ...userPosts,
+        ..._locallyInsertedPosts.values,
+      ]) {
+        if (item.id == post.id) item.content = content;
+      }
+      posts.refresh();
+      userPosts.refresh();
+      return true;
+    } catch (e) {
+      error.value = e.toString();
+      return false;
+    } finally {
+      _mutatingPostIds.remove(post.id);
+    }
+  }
+
+  Future<bool> deletePost(PostModel post) async {
+    if (!_mutatingPostIds.add(post.id)) return false;
+    try {
+      await _postService.deletePost(post.id);
+      posts.removeWhere((item) => item.id == post.id);
+      userPosts.removeWhere((item) => item.id == post.id);
+      deletedPostIds.add(post.id);
+      _locallyInsertedPosts.remove(post.id);
+      posts.refresh();
+      userPosts.refresh();
+      return true;
+    } catch (e) {
+      error.value = e.toString();
+      return false;
+    } finally {
+      _mutatingPostIds.remove(post.id);
     }
   }
 
@@ -70,13 +186,17 @@ class PostController extends GetxController {
       print('PostController: Loading posts...');
       // Try to fetch posts from API
       final fetchedPosts = await _postService.getPosts();
+      await _hydratePostReactions(fetchedPosts);
 
       print(
         'PostController: Received ${fetchedPosts.length} posts from service',
       );
 
       // Update posts list with fetched data (even if empty)
-      posts.value = fetchedPosts;
+      posts.value =
+          fetchedPosts
+              .where((post) => !deletedPostIds.contains(post.id))
+              .toList();
 
       if (fetchedPosts.isEmpty) {
         print('PostController: No posts available - showing empty feed');
@@ -108,7 +228,12 @@ class PostController extends GetxController {
       // Fetch all posts and filter by userId
       final allPosts = await _postService.getPosts();
       final filteredPosts =
-          allPosts.where((post) => post.userId == userId).toList();
+          allPosts
+              .where(
+                (post) =>
+                    post.userId == userId && !deletedPostIds.contains(post.id),
+              )
+              .toList();
 
       print(
         'PostController: Found ${filteredPosts.length} posts for user $userId',
@@ -188,20 +313,9 @@ class PostController extends GetxController {
   // Like a post
   Future<bool> likePost(String postId) async {
     try {
-      final success = await _postService.likePost(postId);
-
-      if (success) {
-        // Update the post in our list
-        final index = posts.indexWhere((post) => post.id == postId);
-        if (index != -1) {
-          final updatedPost = posts[index];
-          updatedPost.likes++;
-          updatedPost.isLiked = true;
-          posts[index] = updatedPost; // Trigger UI update
-        }
-      }
-
-      return success;
+      final post = _findPost(postId);
+      if (post == null) return false;
+      return togglePostLike(post);
     } catch (e) {
       print('Error liking post: $e');
       return false;
@@ -211,67 +325,34 @@ class PostController extends GetxController {
   // Unlike a post
   Future<bool> unlikePost(String postId) async {
     try {
-      final success = await _postService.unlikePost(postId);
-
-      if (success) {
-        // Update the post in our list
-        final index = posts.indexWhere((post) => post.id == postId);
-        if (index != -1) {
-          final updatedPost = posts[index];
-          updatedPost.likes--;
-          updatedPost.isLiked = false;
-          posts[index] = updatedPost; // Trigger UI update
-        }
-      }
-
-      return success;
+      final post = _findPost(postId);
+      if (post == null) return false;
+      return togglePostLike(post);
     } catch (e) {
       print('Error unliking post: $e');
       return false;
     }
   }
 
-  // Bookmark a post
-  Future<bool> bookmarkPost(String postId) async {
-    try {
-      final success = await _postService.bookmarkPost(postId);
-
-      if (success) {
-        // Update the post in our list
-        final index = posts.indexWhere((post) => post.id == postId);
-        if (index != -1) {
-          final updatedPost = posts[index];
-          updatedPost.isBookmarked = true;
-          posts[index] = updatedPost; // Trigger UI update
-        }
-      }
-
-      return success;
-    } catch (e) {
-      print('Error bookmarking post: $e');
-      return false;
-    }
+  PostModel? _findPost(String id) {
+    final post = posts.firstWhereOrNull((item) => item.id == id);
+    return post ?? userPosts.firstWhereOrNull((item) => item.id == id);
   }
 
-  // Unbookmark a post
-  Future<bool> unbookmarkPost(String postId) async {
-    try {
-      final success = await _postService.unbookmarkPost(postId);
-
-      if (success) {
-        // Update the post in our list
-        final index = posts.indexWhere((post) => post.id == postId);
-        if (index != -1) {
-          final updatedPost = posts[index];
-          updatedPost.isBookmarked = false;
-          posts[index] = updatedPost; // Trigger UI update
-        }
-      }
-
-      return success;
-    } catch (e) {
-      print('Error unbookmarking post: $e');
-      return false;
+  Future<bool> togglePostLike(PostModel post) async {
+    final result = await _postService.reactToPost(post.id);
+    final action = result['action']?.toString().toLowerCase();
+    if (action == 'created' || action == '1') {
+      post.likes++;
+      post.isLiked = true;
+    } else if (action == 'removed' || action == '3') {
+      post.likes = (post.likes - 1).clamp(0, 1 << 30).toInt();
+      post.isLiked = false;
+    } else if (action == 'updated' || action == '2') {
+      post.isLiked = true;
     }
+    posts.refresh();
+    userPosts.refresh();
+    return true;
   }
 }
