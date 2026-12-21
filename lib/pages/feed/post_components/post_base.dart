@@ -62,6 +62,11 @@ class _PostBaseState extends State<PostBase> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            if (post.postType == ApiPostType.Repost)
+              Padding(
+                padding: const EdgeInsets.only(left: 55, bottom: 8),
+                child: Text('${post.userName} reposted', style: TextStyle(color: Colors.grey[600])),
+              ),
             _buildHeader(),
             const SizedBox(height: 12.0),
             Padding(
@@ -93,6 +98,13 @@ class _PostBaseState extends State<PostBase> {
                         const SizedBox(height: 12.0),
                         widget.contentWidget!,
                       ],
+                      if (post.postType != ApiPostType.Original) ...[
+                        const SizedBox(height: 12),
+                        if (post.parentPost case final original?)
+                          _buildEmbeddedOriginal(original)
+                        else
+                          const Text('Original post unavailable', style: TextStyle(color: Colors.grey)),
+                      ],
                     ],
                   ),
                   const SizedBox(height: 16.0),
@@ -102,6 +114,16 @@ class _PostBaseState extends State<PostBase> {
             _buildInteractionBar(),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildEmbeddedOriginal(PostModel original) {
+    return DecoratedBox(
+      decoration: BoxDecoration(border: Border.all(color: const Color(0xFFE5E7EB)), borderRadius: BorderRadius.circular(12)),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: PostBase(post: original, isInDetailScreen: true),
       ),
     );
   }

@@ -340,10 +340,15 @@ class PostService {
         'Failed to ${isQuote ? 'quote' : 'repost'}: ${response.statusCode}',
       );
     }
-    final decoded =
-        response.body.trim().isEmpty
-            ? <String, dynamic>{}
-            : json.decode(response.body);
+    if (response.body.trim().isEmpty) {
+      return PostModel(
+        id: '', userId: '', userName: '', userAvatar: '', userHandle: '',
+        userRole: '', content: quote ?? '', createdAt: DateTime.now(),
+        type: PostType.text,
+        postType: isQuote ? ApiPostType.Quote : ApiPostType.Repost,
+      );
+    }
+    final decoded = json.decode(response.body);
     final data =
         decoded is Map && decoded['data'] is Map ? decoded['data'] : decoded;
     if (data is! Map)

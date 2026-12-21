@@ -30,6 +30,8 @@ class PostModel {
   int shares;
   final PostType type;
   final String? link;
+  final ApiPostType postType;
+  final PostModel? parentPost;
   bool isLiked = false;
 
   PostModel({
@@ -51,6 +53,8 @@ class PostModel {
     this.shares = 0,
     required this.type,
     this.link,
+    this.postType = ApiPostType.Original,
+    this.parentPost,
   });
 
   // Convert API JSON response to PostModel - using simplified structure
@@ -119,6 +123,13 @@ class PostModel {
 
     // Generate a random ID if not present
     final id = json['id']?.toString() ?? '';
+    final rawPostType = json['postType'];
+    final parsedPostType = switch (rawPostType?.toString().toLowerCase()) {
+      'repost' || '1' => ApiPostType.Repost,
+      'quote' || '2' => ApiPostType.Quote,
+      _ => ApiPostType.Original,
+    };
+    final rawParentPost = json['parentPost'] ?? json['originalPost'];
 
     // Map API field names to our model field names
     String userId =
@@ -170,6 +181,10 @@ class PostModel {
       shares: shares.toInt(),
       type: getPostType(json['contentType']),
       link: json['link'],
+      postType: parsedPostType,
+      parentPost: rawParentPost is Map
+          ? PostModel.fromJson(Map<String, dynamic>.from(rawParentPost))
+          : null,
     );
   }
 
