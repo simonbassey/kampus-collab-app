@@ -72,7 +72,10 @@ class CommentController extends GetxController {
       userId: (data['authorId'] ?? data['userId'] ?? '').toString(),
       userName:
           (data['authorName'] ?? data['userName'] ?? 'Unknown User').toString(),
-      userAvatar: (data['authorAvatar'] ?? data['userAvatar'] ?? '').toString(),
+      userAvatar:
+          data.containsKey('authorAvatar')
+              ? data['authorAvatar'] as String?
+              : data['userAvatar'] as String?,
       userHandle:
           (data['authorUsername'] ?? data['userHandle'] ?? '').toString(),
       content: (data['content'] ?? '').toString(),

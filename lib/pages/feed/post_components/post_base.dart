@@ -7,6 +7,7 @@ import '../../../widgets/rich_text_content.dart';
 import '../../../widgets/url_link_preview.dart';
 import '../../../widgets/safe_network_image.dart';
 import 'post_detail_screen.dart';
+import 'post_composition.dart';
 import '../../../pages/profile/view_profile_page.dart';
 
 class PostBase extends StatefulWidget {
@@ -63,47 +64,149 @@ class _PostBaseState extends State<PostBase> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             _buildHeader(),
-            const SizedBox(height: 12.0),
-            Padding(
-              padding: const EdgeInsets.only(left: 55.0),
-              child: Column(
-                children: [
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      RichTextContent(
-                        content: post.content,
-                        style: const TextStyle(
-                          fontSize: 14.0,
-                          color: Colors.black87,
-                          height: 1.4,
-                        ),
-                        onUrlDetected: (url) {
-                          if (_detectedUrl != url) {
-                            setState(() {
-                              _detectedUrl = url;
-                            });
-                          }
-                        },
+            if (post.postType == ApiPostType.Repost) ...[
+              const SizedBox(height: 12),
+              _buildAttribution(),
+              const SizedBox(height: 12),
+              _buildOriginalOrUnavailable(),
+              const SizedBox(height: 12),
+            ] else ...[
+              const SizedBox(height: 12.0),
+              Padding(
+                padding: const EdgeInsets.only(left: 55.0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    RichTextContent(
+                      content: post.content,
+                      style: const TextStyle(
+                        fontSize: 14.0,
+                        color: Colors.black87,
+                        height: 1.4,
                       ),
-                      // Show URL preview if URL is detected
-                      if (_detectedUrl != null)
-                        UrlLinkPreview(url: _detectedUrl!),
-                      if (widget.contentWidget != null) ...[
-                        const SizedBox(height: 12.0),
-                        widget.contentWidget!,
-                      ],
+                      onUrlDetected: (url) {
+                        if (_detectedUrl != url) {
+                          setState(() => _detectedUrl = url);
+                        }
+                      },
+                    ),
+                    if (_detectedUrl != null)
+                      UrlLinkPreview(url: _detectedUrl!),
+                    if (widget.contentWidget != null) ...[
+                      const SizedBox(height: 12.0),
+                      widget.contentWidget!,
                     ],
-                  ),
-                  const SizedBox(height: 16.0),
-                ],
+                    if (post.postType == ApiPostType.Quote) ...[
+                      const SizedBox(height: 12),
+                      _buildOriginalOrUnavailable(),
+                    ],
+                    const SizedBox(height: 16.0),
+                  ],
+                ),
               ),
-            ),
+            ],
             _buildInteractionBar(),
           ],
         ),
       ),
     );
+  }
+
+  Widget _buildEmbeddedOriginal(PostModel original) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        border: Border.all(color: const Color(0xFFE5E7EB)),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            InkWell(
+              onTap: () => ViewProfilePage.showProfile(context, original),
+              child: Text(
+                '${original.userName}  @${original.userHandle.replaceFirst(RegExp(r'^@'), '')}',
+                style: TextStyle(color: Colors.grey[700], fontSize: 12),
+              ),
+            ),
+            const SizedBox(height: 6),
+            if (original.content.isNotEmpty)
+              RichTextContent(
+                content: original.content,
+                style: const TextStyle(
+                  fontSize: 14,
+                  color: Colors.black87,
+                  height: 1.4,
+                ),
+              ),
+            if (original.images.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              for (final media in original.images)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(10),
+                    child: media.startsWith('http')
+                        ? Image.network(
+                            media,
+                            width: double.infinity,
+                            height: 200,
+                            fit: BoxFit.cover,
+                          )
+                        : Image.asset(
+                            media,
+                            width: double.infinity,
+                            height: 200,
+                            fit: BoxFit.cover,
+                          ),
+                  ),
+                ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAttribution() {
+    final original = post.parentPost;
+    if (original == null) return const SizedBox.shrink();
+    final handle =
+        original.userHandle.startsWith('@')
+            ? original.userHandle
+            : '@${original.userHandle}';
+    return Padding(
+      padding: const EdgeInsets.only(left: 55),
+      child: InkWell(
+        onTap: () => ViewProfilePage.showProfile(context, original),
+        child: Text.rich(
+          TextSpan(
+            children: [
+              TextSpan(
+                text: 'Reposted from ',
+                style: TextStyle(color: Colors.grey[600]),
+              ),
+              TextSpan(text: handle, style: TextStyle(color: Colors.grey[700])),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildOriginalOrUnavailable() {
+    final original = post.parentPost;
+    if (post.originalPostUnavailable || original == null) {
+      return const Padding(
+        padding: EdgeInsets.only(left: 55, right: 12, bottom: 12),
+        child: Text(
+          'This post is unavailable',
+          style: TextStyle(color: Colors.grey),
+        ),
+      );
+    }
+    return _buildEmbeddedOriginal(original);
   }
 
   Widget _buildHeader() {
@@ -211,7 +314,7 @@ class _PostBaseState extends State<PostBase> {
         SizedBox(width: 20),
         _wrapWithContainer(
           _buildInteractionButton(
-            Icons.share_outlined,
+            Icons.repeat,
             post.shares.toString(),
             onTap: _handleShare,
           ),
@@ -225,7 +328,7 @@ class _PostBaseState extends State<PostBase> {
       width: 85,
       height: 30,
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.all(Radius.circular(30)),
+        borderRadius: BorderRadius.all(Radius.circular(8)),
         color: const Color(0xffF0F0F0).withValues(alpha: 0.7),
       ),
       child: Padding(
@@ -259,6 +362,31 @@ class _PostBaseState extends State<PostBase> {
   }
 
   Future<void> _handleShare() async {
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      builder:
+          (sheetContext) => SafeArea(
+            child: Wrap(
+              children: [
+                ListTile(
+                  leading: const Icon(Icons.repeat),
+                  title: const Text('Repost'),
+                  onTap: () => Navigator.pop(sheetContext, 'repost'),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.format_quote),
+                  title: const Text('Quote'),
+                  onTap: () => Navigator.pop(sheetContext, 'quote'),
+                ),
+              ],
+            ),
+          ),
+    );
+    if (!mounted || action == null) return;
+    if (action == 'quote') {
+      await PostComposition.show(context, (_) {}, quotePost: post);
+      return;
+    }
     final success = await _postController.createRepost(post.id);
     if (!mounted) return;
     if (success) setState(() {});

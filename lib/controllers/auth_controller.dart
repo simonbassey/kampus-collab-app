@@ -3,9 +3,26 @@ import 'dart:async';
 import '../services/auth_service.dart';
 import '../services/authenticated_http_client.dart';
 import '../services/data_preload_service.dart';
+import '../services/social_auth/google_auth_provider.dart';
+import '../services/social_auth/social_auth_provider.dart';
+
+typedef PostAuthPreloader = Future<void> Function();
 
 class AuthController extends GetxController {
-  final AuthService _authService = AuthService();
+  AuthController({
+    AuthService? authService,
+    SocialAuthProviderAdapter? socialAuthProvider,
+    PostAuthPreloader? postAuthPreloader,
+    this.restoreSessionOnInit = true,
+  }) : _authService = authService ?? AuthService(),
+       _socialAuthProvider = socialAuthProvider ?? GoogleAuthProviderAdapter(),
+       _postAuthPreloader =
+           postAuthPreloader ?? DataPreloadService.preloadEssentialData;
+
+  final AuthService _authService;
+  final SocialAuthProviderAdapter _socialAuthProvider;
+  final PostAuthPreloader _postAuthPreloader;
+  final bool restoreSessionOnInit;
 
   // Observable variables
   final RxBool isLoading = false.obs;
@@ -25,12 +42,14 @@ class AuthController extends GetxController {
   @override
   void onInit() {
     super.onInit();
-    checkAuthStatus();
+    if (restoreSessionOnInit) checkAuthStatus();
 
     // Set up periodic auth check
-    _authCheckTimer = Timer.periodic(const Duration(minutes: 15), (_) {
-      checkAuthStatus();
-    });
+    if (restoreSessionOnInit) {
+      _authCheckTimer = Timer.periodic(const Duration(minutes: 15), (_) {
+        checkAuthStatus();
+      });
+    }
   }
 
   @override
@@ -277,7 +296,7 @@ class AuthController extends GetxController {
 
         // Preload essential data in the background (don't await to avoid blocking UI)
         print('AuthController: Login successful, starting data preload...');
-        DataPreloadService.preloadEssentialData()
+        _postAuthPreloader()
             .then((_) {
               print('AuthController: Background data preload completed');
             })
@@ -301,6 +320,40 @@ class AuthController extends GetxController {
       }
     } catch (e) {
       errorMessage.value = 'An unexpected error occurred: ${e.toString()}';
+      return {'success': false};
+    } finally {
+      isLoggingIn.value = false;
+    }
+  }
+
+  /// Signs in with Google, exchanges its ID token for Core-Service tokens, and
+  /// updates the same state used by the existing password login path.
+  Future<Map<String, dynamic>> signInWithGoogle() async {
+    try {
+      isLoggingIn.value = true;
+      errorMessage.value = '';
+
+      final credential = await _socialAuthProvider.authenticate();
+      final result = await _authService.authenticateWithSocialProvider(
+        credential,
+      );
+      if (result['success'] == true) {
+        isAuthenticated.value = true;
+        unawaited(_postAuthPreloader().catchError((Object _) {}));
+        return {'success': true};
+      }
+
+      errorMessage.value =
+          result['message']?.toString() ?? 'Google sign-in failed.';
+      return {'success': false};
+    } on SocialAuthCancelledException {
+      errorMessage.value = '';
+      return {'success': false, 'cancelled': true};
+    } on SocialAuthProviderException catch (error) {
+      errorMessage.value = error.message;
+      return {'success': false};
+    } catch (_) {
+      errorMessage.value = 'Google sign-in failed. Please try again.';
       return {'success': false};
     } finally {
       isLoggingIn.value = false;

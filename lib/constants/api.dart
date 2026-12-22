@@ -25,6 +25,7 @@ class ApiConstants {
   static const String currentUser =
       '$apiPrefix/auth/me'; // From development constants
   static const String refreshToken = '$apiPrefix/auth/refresh';
+  static const String socialAuth = '$apiPrefix/auth/social';
 
   // Onboarding endpoints
   static const String initiateOnboarding = '$apiPrefix/onboarding/initiate';

@@ -1,4 +1,4 @@
-package com.example.inkstryq
+package com.saviour.qolledge
 
 import io.flutter.embedding.android.FlutterActivity
 

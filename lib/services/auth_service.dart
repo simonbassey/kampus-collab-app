@@ -2,8 +2,22 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import '../constants/api.dart';
 import 'auth_token_store.dart';
+import 'social_auth/social_auth_provider.dart';
+
+typedef AuthTokenSaver =
+    Future<void> Function({
+      required String accessToken,
+      required String refreshToken,
+    });
 
 class AuthService {
+  AuthService({http.Client? socialClient, AuthTokenSaver? tokenSaver})
+    : _socialClient = socialClient,
+      _tokenSaver = tokenSaver ?? AuthTokenStore.saveTokens;
+
+  final http.Client? _socialClient;
+  final AuthTokenSaver _tokenSaver;
+
   String _httpErrorMessage(http.Response response, {required String fallback}) {
     var message = response.body.trim();
     try {
@@ -50,6 +64,105 @@ class AuthService {
       accessToken: accessToken,
       refreshToken: refreshToken,
     );
+  }
+
+  /// Exchanges a native provider ID token for the app's Core-Service tokens.
+  /// Only the returned Core-Service tokens are persisted as the app session.
+  Future<Map<String, dynamic>> authenticateWithSocialProvider(
+    SocialAuthCredential credential,
+  ) async {
+    final idToken = credential.idToken.trim();
+    if (idToken.isEmpty) {
+      return {
+        'success': false,
+        'message': 'Social sign-in did not return a provider ID token.',
+      };
+    }
+
+    final body = <String, dynamic>{
+      'provider': credential.provider.name,
+      'idToken': idToken,
+      if (credential.firstName != null) 'firstName': credential.firstName,
+      if (credential.lastName != null) 'lastName': credential.lastName,
+      if (credential.nonce != null) 'nonce': credential.nonce,
+    };
+
+    late final http.Response response;
+    try {
+      final client = _socialClient;
+      response =
+          client == null
+              ? await http.post(
+                Uri.parse(ApiConstants.socialAuth),
+                headers: const {'Content-Type': 'application/json'},
+                body: jsonEncode(body),
+              )
+              : await client.post(
+                Uri.parse(ApiConstants.socialAuth),
+                headers: const {'Content-Type': 'application/json'},
+                body: jsonEncode(body),
+              );
+    } catch (_) {
+      return {
+        'success': false,
+        'message': 'Network error during social sign-in. Please try again.',
+      };
+    }
+
+    if (!ApiConstants.isSuccessfulStatusCode(response.statusCode)) {
+      return {
+        'success': false,
+        'message': _httpErrorMessage(
+          response,
+          fallback: 'Social sign-in failed. Please try again.',
+        ),
+      };
+    }
+
+    try {
+      if (response.body.isEmpty) {
+        throw const FormatException('Empty social sign-in response');
+      }
+      final dynamic envelope = jsonDecode(response.body);
+      if (envelope is! Map || envelope['success'] != true) {
+        final message =
+            envelope is Map && envelope['message'] is String
+                ? envelope['message'] as String
+                : 'Social sign-in response was invalid.';
+        return {'success': false, 'message': message};
+      }
+
+      final data = envelope['data'];
+      if (data is! Map ||
+          data['accessToken'] is! String ||
+          (data['accessToken'] as String).isEmpty ||
+          data['refreshToken'] is! String ||
+          (data['refreshToken'] as String).isEmpty) {
+        throw const FormatException('Social response did not contain tokens');
+      }
+
+      final accessToken = data['accessToken'] as String;
+      final refreshToken = data['refreshToken'] as String;
+      await _tokenSaver(accessToken: accessToken, refreshToken: refreshToken);
+      return {
+        'success': true,
+        'message':
+            envelope['message'] is String
+                ? envelope['message'] as String
+                : 'Social login successful.',
+        'data': {'accessToken': accessToken, 'refreshToken': refreshToken},
+      };
+    } on FormatException {
+      return {
+        'success': false,
+        'message': 'Failed to parse social sign-in response.',
+      };
+    } catch (_) {
+      return {
+        'success': false,
+        'message': 'Failed to save authentication tokens.',
+      };
+    }
   }
 
   // Login with email/phone and password

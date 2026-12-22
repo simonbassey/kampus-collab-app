@@ -319,7 +319,11 @@ class StudentProfileService {
 
       if (ApiConstants.isSuccessfulStatusCode(response.statusCode)) {
         if (response.body.isNotEmpty) {
-          return StudentProfileModel.fromJson(jsonDecode(response.body));
+          final decoded = jsonDecode(response.body);
+          final data = decoded is Map<String, dynamic> && decoded['data'] is Map
+              ? Map<String, dynamic>.from(decoded['data'])
+              : Map<String, dynamic>.from(decoded as Map);
+          return StudentProfileModel.fromJson(data);
         } else {
           throw Exception('Empty response received from server');
         }

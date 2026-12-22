@@ -28,8 +28,13 @@ class PostModel {
   int likes;
   int comments;
   int shares;
+  int quotes;
   final PostType type;
   final String? link;
+  final ApiPostType postType;
+  final String? parentId;
+  final PostModel? parentPost;
+  final bool originalPostUnavailable;
   bool isLiked = false;
 
   PostModel({
@@ -49,8 +54,13 @@ class PostModel {
     this.likes = 0,
     this.comments = 0,
     this.shares = 0,
+    this.quotes = 0,
     required this.type,
     this.link,
+    this.postType = ApiPostType.Original,
+    this.parentId,
+    this.parentPost,
+    this.originalPostUnavailable = false,
   });
 
   // Convert API JSON response to PostModel - using simplified structure
@@ -119,6 +129,13 @@ class PostModel {
 
     // Generate a random ID if not present
     final id = json['id']?.toString() ?? '';
+    final rawPostType = json['postType'];
+    final parsedPostType = switch (rawPostType?.toString().toLowerCase()) {
+      'repost' || '1' => ApiPostType.Repost,
+      'quote' || '2' => ApiPostType.Quote,
+      _ => ApiPostType.Original,
+    };
+    final rawParentPost = json['parentPost'] ?? json['originalPost'];
 
     // Map API field names to our model field names
     String userId =
@@ -144,6 +161,7 @@ class PostModel {
     final comments =
         (json['commentCount'] ?? json['commentsCount'] ?? 0) as num;
     final shares = (json['repostCount'] ?? json['sharesCount'] ?? 0) as num;
+    final quotes = (json['quoteCount'] ?? 0) as num;
 
     return PostModel(
       // Use available fields from API
@@ -168,8 +186,16 @@ class PostModel {
       likes: likes.toInt(),
       comments: comments.toInt(),
       shares: shares.toInt(),
+      quotes: quotes.toInt(),
       type: getPostType(json['contentType']),
       link: json['link'],
+      postType: parsedPostType,
+      parentId: json['parentId']?.toString(),
+      parentPost:
+          rawParentPost is Map
+              ? PostModel.fromJson(Map<String, dynamic>.from(rawParentPost))
+              : null,
+      originalPostUnavailable: json['originalPostUnavailable'] == true,
     );
   }
 

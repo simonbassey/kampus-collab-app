@@ -51,6 +51,7 @@ class _ViewProfilePageState extends State<ViewProfilePage>
 
   // User data
   String userName = '';
+  String userHandle = '';
   String userEmail = '';
   String userAvatar = '';
   String userBio = '';
@@ -58,6 +59,7 @@ class _ViewProfilePageState extends State<ViewProfilePage>
   int followingCount = 0;
   bool _isFollowing = false;
   bool _isFollowLoading = false;
+  String _academicLabel = '';
 
   @override
   void initState() {
@@ -111,18 +113,29 @@ class _ViewProfilePageState extends State<ViewProfilePage>
     }
   }
 
-  void _fetchUserProfile() {
-    // In a real app, this would fetch user profile data from API
-    // For now, we'll just use what was passed in
-    setState(() {
-      _isLoading = false;
-      userName = widget.userName;
-      userAvatar = widget.userAvatar;
-      userEmail = userName.replaceAll(' ', '').toLowerCase() + '@example.com';
-      userBio = '';
-      followerCount = 0; // Default to 0 until API provides real data
-      followingCount = 0; // Default to 0 until API provides real data
-    });
+  Future<void> _fetchUserProfile() async {
+    setState(() { _isLoading = true; _hasError = false; });
+    try {
+      final controller = Get.find<StudentProfileController>();
+      final profile = await controller.getUserProfile(widget.userId);
+      if (!mounted) return;
+      setState(() {
+        userName = profile.fullName ?? widget.userName;
+        userHandle = profile.username ?? '';
+        userEmail = profile.email;
+        userAvatar = profile.profilePhotoUrl ?? widget.userAvatar;
+        userBio = profile.shortBio ?? '';
+        followerCount = profile.followerCount;
+        followingCount = profile.followingCount;
+        _isFollowing = profile.isFollowing;
+        final academic = profile.academicDetails;
+        _academicLabel = academic == null ? '' : [academic.institutionName, academic.departmentOrProgramName].where((value) => value.trim().isNotEmpty).join(' · ');
+        _isLoading = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() { _isLoading = false; _hasError = true; _errorMessage = error.toString(); });
+    }
   }
 
   Future<void> _toggleFollow() async {
@@ -134,14 +147,8 @@ class _ViewProfilePageState extends State<ViewProfilePage>
         ? await controller.unfollowUser(widget.userId)
         : await controller.followUser(widget.userId);
     if (!mounted) return;
-    setState(() {
-      _isFollowLoading = false;
-      if (succeeded) {
-        _isFollowing = !wasFollowing;
-        final updatedCount = followerCount + (wasFollowing ? -1 : 1);
-        followerCount = updatedCount < 0 ? 0 : updatedCount;
-      }
-    });
+    if (succeeded) await _fetchUserProfile();
+    if (mounted) setState(() => _isFollowLoading = false);
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
@@ -302,7 +309,7 @@ class _ViewProfilePageState extends State<ViewProfilePage>
             ),
             const SizedBox(width: 4),
             Text(
-              '@${userEmail.split('@').first}',
+              '@$userHandle',
               style: const TextStyle(
                 fontFamily: 'Poppins',
                 fontSize: 16,
@@ -327,6 +334,11 @@ class _ViewProfilePageState extends State<ViewProfilePage>
           ),
           textAlign: TextAlign.center,
         ),
+        if (!widget.isCurrentUser && _academicLabel.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Text(_academicLabel, textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 13, color: Color(0xFF666666))),
+        ],
         if (!widget.isCurrentUser) ...[
           const SizedBox(height: 16),
           OutlinedButton(
@@ -343,6 +355,7 @@ class _ViewProfilePageState extends State<ViewProfilePage>
       ],
     );
   }
+
 
   // Method to show expanded profile photo
   void _showExpandedProfilePhoto() {

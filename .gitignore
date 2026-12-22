@@ -82,3 +82,7 @@ devtools_options.yaml
 # Flutter/Dart package files
 *.lock
 pubspec.lock
+
+# Local Google Sign-In application IDs and native iOS settings
+.google-signin.local.json
+ios/Flutter/GoogleSignIn.local.xcconfig

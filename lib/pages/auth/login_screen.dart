@@ -90,6 +90,26 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
+  Future<void> _continueWithGoogle() async {
+    final result = await _authController.signInWithGoogle();
+    if (result['success'] == true) {
+      Get.offAllNamed('/feed');
+      return;
+    }
+    if (result['cancelled'] == true) return;
+
+    Get.snackbar(
+      'Google sign-in failed',
+      ErrorMessageHelper.getUserFriendlyMessage(
+        _authController.errorMessage.value,
+      ),
+      snackPosition: SnackPosition.BOTTOM,
+      backgroundColor: Colors.red[100],
+      colorText: Colors.red[900],
+      margin: const EdgeInsets.all(16),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -471,32 +491,44 @@ class _LoginScreenState extends State<LoginScreen> {
                     const SizedBox(height: 24.0),
 
                     // Google Sign In Button
-                    OutlinedButton.icon(
-                      onPressed: () {
-                        // TODO: Implement Google sign in
-                      },
-                      style: OutlinedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 16.0),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(30),
+                    Obx(
+                      () => OutlinedButton.icon(
+                        onPressed:
+                            _authController.isLoggingIn.value
+                                ? null
+                                : _continueWithGoogle,
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 16.0),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(30),
+                          ),
+                          side: const BorderSide(
+                            color: Color(0xFFD1D5DB),
+                            width: 1.0,
+                          ),
                         ),
-                        side: const BorderSide(
-                          color: Color(0xFFD1D5DB),
-                          width: 1.0,
-                        ),
-                      ),
-                      icon: Image.asset(
-                        'assets/icons/google_icon.png', // You'll need to add this asset
-                        width: 20,
-                        height: 20,
-                      ),
-                      label: Text(
-                        'Continue with Google',
-                        style: theme.textTheme.labelLarge?.copyWith(
-                          fontSize: 16.0,
-                          fontWeight: FontWeight.w500,
-                          color: const Color(0xFF374151),
-                          fontFamily: GoogleFonts.inter().fontFamily,
+                        icon:
+                            _authController.isLoggingIn.value
+                                ? const SizedBox(
+                                  width: 20,
+                                  height: 20,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                                : Image.asset(
+                                  'assets/icons/google_icon.png',
+                                  width: 20,
+                                  height: 20,
+                                ),
+                        label: Text(
+                          'Continue with Google',
+                          style: theme.textTheme.labelLarge?.copyWith(
+                            fontSize: 16.0,
+                            fontWeight: FontWeight.w500,
+                            color: const Color(0xFF374151),
+                            fontFamily: GoogleFonts.inter().fontFamily,
+                          ),
                         ),
                       ),
                     ),
