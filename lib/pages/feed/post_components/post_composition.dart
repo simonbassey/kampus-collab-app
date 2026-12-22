@@ -162,8 +162,24 @@ class _PostCompositionState extends State<PostComposition> {
             ),
           ],
           if (original.images.isNotEmpty) ...[
-            const SizedBox(height: 6),
-            Text('${original.images.length} attachment(s)'),
+            const SizedBox(height: 8),
+            SizedBox(
+              height: 120,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: original.images.length,
+                separatorBuilder: (_, __) => const SizedBox(width: 8),
+                itemBuilder: (context, index) {
+                  final media = original.images[index];
+                  return ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: media.startsWith('http')
+                        ? Image.network(media, width: 160, height: 120, fit: BoxFit.cover)
+                        : Image.asset(media, width: 160, height: 120, fit: BoxFit.cover),
+                  );
+                },
+              ),
+            ),
           ],
         ],
       ),

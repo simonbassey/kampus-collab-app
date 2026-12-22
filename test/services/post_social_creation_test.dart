@@ -8,7 +8,21 @@ import 'package:inkstryq/services/post_service.dart';
 
 void main() {
   group('PostService social post creation', () {
-    test('repost sends the complete request and accepts any 2xx response', () async {
+    for (final statusCode in [200, 201, 204]) {
+      test('repost treats HTTP $statusCode as successful', () async {
+        final service = PostService(
+          apiService: ApiService(
+            client: MockClient((_) async => http.Response('', statusCode)),
+          ),
+        );
+
+        final created = await service.createRepost('42');
+
+        expect(created.postType.name, 'Repost');
+      });
+    }
+
+    test('repost sends the complete request for 204 No Content', () async {
       late Map<String, dynamic> requestBody;
       final service = PostService(
         apiService: ApiService(
@@ -52,6 +66,36 @@ void main() {
       expect(requestBody['parentId'], 42);
       expect(requestBody['postType'], 'Quote');
       expect(requestBody['mentions'], isEmpty);
+    });
+
+    test('quote accepts HTTP 200 and 201 responses', () async {
+      for (final statusCode in [200, 201]) {
+        final service = PostService(
+          apiService: ApiService(
+            client: MockClient((_) async => http.Response('', statusCode)),
+          ),
+        );
+
+        final created = await service.createRepost('42', quote: 'My thoughts');
+
+        expect(created.postType.name, 'Quote');
+        expect(created.content, 'My thoughts');
+      }
+    });
+
+    test('repost and quote reject genuine failure responses', () async {
+      for (final quote in <String?>[null, 'My thoughts']) {
+        final service = PostService(
+          apiService: ApiService(
+            client: MockClient((_) async => http.Response('failed', 400)),
+          ),
+        );
+
+        await expectLater(
+          service.createRepost('42', quote: quote),
+          throwsA(isA<Exception>()),
+        );
+      }
     });
   });
 }

@@ -33,7 +33,7 @@ void main() {
       ),
     );
 
-    await tester.tap(find.byIcon(Icons.share_outlined));
+    await tester.tap(find.byIcon(Icons.repeat));
     await tester.pumpAndSettle();
     expect(find.text('Repost'), findsOneWidget);
     expect(find.text('Quote'), findsOneWidget);

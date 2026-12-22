@@ -63,17 +63,14 @@ class _PostBaseState extends State<PostBase> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            _buildHeader(),
             if (post.postType == ApiPostType.Repost) ...[
-              Padding(
-                padding: const EdgeInsets.only(left: 55, bottom: 8),
-                child: Text(
-                  '${post.userName} reposted',
-                  style: TextStyle(color: Colors.grey[600]),
-                ),
-              ),
+              const SizedBox(height: 12),
+              _buildAttribution(),
+              const SizedBox(height: 12),
               _buildOriginalOrUnavailable(),
+              const SizedBox(height: 12),
             ] else ...[
-              _buildHeader(),
               const SizedBox(height: 12.0),
               Padding(
                 padding: const EdgeInsets.only(left: 55.0),
@@ -123,7 +120,77 @@ class _PostBaseState extends State<PostBase> {
       ),
       child: Padding(
         padding: const EdgeInsets.all(12),
-        child: PostBase(post: original, isInDetailScreen: true),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            InkWell(
+              onTap: () => ViewProfilePage.showProfile(context, original),
+              child: Text(
+                '${original.userName}  @${original.userHandle.replaceFirst(RegExp(r'^@'), '')}',
+                style: TextStyle(color: Colors.grey[700], fontSize: 12),
+              ),
+            ),
+            const SizedBox(height: 6),
+            if (original.content.isNotEmpty)
+              RichTextContent(
+                content: original.content,
+                style: const TextStyle(
+                  fontSize: 14,
+                  color: Colors.black87,
+                  height: 1.4,
+                ),
+              ),
+            if (original.images.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              for (final media in original.images)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(10),
+                    child: media.startsWith('http')
+                        ? Image.network(
+                            media,
+                            width: double.infinity,
+                            height: 200,
+                            fit: BoxFit.cover,
+                          )
+                        : Image.asset(
+                            media,
+                            width: double.infinity,
+                            height: 200,
+                            fit: BoxFit.cover,
+                          ),
+                  ),
+                ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAttribution() {
+    final original = post.parentPost;
+    if (original == null) return const SizedBox.shrink();
+    final handle =
+        original.userHandle.startsWith('@')
+            ? original.userHandle
+            : '@${original.userHandle}';
+    return Padding(
+      padding: const EdgeInsets.only(left: 55),
+      child: InkWell(
+        onTap: () => ViewProfilePage.showProfile(context, original),
+        child: Text.rich(
+          TextSpan(
+            children: [
+              TextSpan(
+                text: 'Reposted from ',
+                style: TextStyle(color: Colors.grey[600]),
+              ),
+              TextSpan(text: handle, style: TextStyle(color: Colors.grey[700])),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -247,7 +314,7 @@ class _PostBaseState extends State<PostBase> {
         SizedBox(width: 20),
         _wrapWithContainer(
           _buildInteractionButton(
-            Icons.share_outlined,
+            Icons.repeat,
             post.shares.toString(),
             onTap: _handleShare,
           ),
@@ -261,7 +328,7 @@ class _PostBaseState extends State<PostBase> {
       width: 85,
       height: 30,
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.all(Radius.circular(30)),
+        borderRadius: BorderRadius.all(Radius.circular(8)),
         color: const Color(0xffF0F0F0).withValues(alpha: 0.7),
       ),
       child: Padding(

@@ -107,11 +107,12 @@ class PostController extends GetxController {
 
   Future<bool> createRepost(String postId, {String? quote}) async {
     try {
-      await _postService.createRepost(postId, quote: quote);
-      final original = _findPost(postId);
-      if (original != null && quote == null) {
-        original.shares++;
-        posts.refresh();
+      final createdPost = await _postService.createRepost(
+        postId,
+        quote: quote,
+      );
+      if (createdPost.id.isNotEmpty) {
+        insertCreatedPost(createdPost);
       }
       await loadFeed(refresh: true, showLoading: false);
       return true;
