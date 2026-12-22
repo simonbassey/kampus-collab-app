@@ -7,7 +7,7 @@ class CommentModel {
   final String postId;
   final String userId;
   final String userName;
-  final String userAvatar;
+  final String? userAvatar;
   final String userHandle;
   final String content;
   final DateTime createdAt;
@@ -84,7 +84,7 @@ class _CommentItemState extends State<CommentItem> {
       id: comment.id,
       userId: comment.userId,
       userName: comment.userName,
-      userAvatar: comment.userAvatar,
+      userAvatar: comment.userAvatar ?? '',
       userHandle: comment.userHandle,
       userRole: 'User', // Default since comments may not have role info
       content: comment.content,
@@ -111,19 +111,18 @@ class _CommentItemState extends State<CommentItem> {
                   radius: 16.0,
                   backgroundColor: Color(0xFFEEF5FF),
                   backgroundImage:
-                      comment.userAvatar.isNotEmpty &&
-                              comment.userAvatar.startsWith('http')
-                          ? NetworkImage(comment.userAvatar)
+                      comment.userAvatar != null &&
+                              comment.userAvatar!.startsWith('http')
+                          ? NetworkImage(comment.userAvatar!)
                           : null,
                   child:
-                      comment.userAvatar.isNotEmpty &&
-                              comment.userAvatar.startsWith('http')
-                          ? null
-                          : Icon(
+                      comment.userAvatar == null
+                          ? Icon(
                             Icons.person,
                             size: 20,
                             color: Color(0xFF5796FF),
-                          ),
+                          )
+                          : null,
                 ),
               ),
               const SizedBox(width: 12.0),

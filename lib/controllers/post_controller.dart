@@ -266,6 +266,7 @@ class PostController extends GetxController {
     String audience = 'Public',
     int? parentId,
     String postType = 'Original',
+    List<Map<String, dynamic>> mentions = const [],
   }) async {
     isLoading.value = true;
     error.value = '';
@@ -279,6 +280,7 @@ class PostController extends GetxController {
         audience: audience,
         parentId: parentId,
         postType: postType,
+        mentions: mentions,
       );
 
       insertCreatedPost(newPost);

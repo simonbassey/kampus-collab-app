@@ -7,6 +7,7 @@ import '../../../widgets/rich_text_content.dart';
 import '../../../widgets/url_link_preview.dart';
 import '../../../widgets/safe_network_image.dart';
 import 'post_detail_screen.dart';
+import 'post_composition.dart';
 import '../../../pages/profile/view_profile_page.dart';
 
 class PostBase extends StatefulWidget {
@@ -62,55 +63,51 @@ class _PostBaseState extends State<PostBase> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (post.postType == ApiPostType.Repost)
+            if (post.postType == ApiPostType.Repost) ...[
               Padding(
                 padding: const EdgeInsets.only(left: 55, bottom: 8),
-                child: Text('${post.userName} reposted', style: TextStyle(color: Colors.grey[600])),
+                child: Text(
+                  '${post.userName} reposted',
+                  style: TextStyle(color: Colors.grey[600]),
+                ),
               ),
-            _buildHeader(),
-            const SizedBox(height: 12.0),
-            Padding(
-              padding: const EdgeInsets.only(left: 55.0),
-              child: Column(
-                children: [
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      RichTextContent(
-                        content: post.content,
-                        style: const TextStyle(
-                          fontSize: 14.0,
-                          color: Colors.black87,
-                          height: 1.4,
-                        ),
-                        onUrlDetected: (url) {
-                          if (_detectedUrl != url) {
-                            setState(() {
-                              _detectedUrl = url;
-                            });
-                          }
-                        },
+              _buildOriginalOrUnavailable(),
+            ] else ...[
+              _buildHeader(),
+              const SizedBox(height: 12.0),
+              Padding(
+                padding: const EdgeInsets.only(left: 55.0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    RichTextContent(
+                      content: post.content,
+                      style: const TextStyle(
+                        fontSize: 14.0,
+                        color: Colors.black87,
+                        height: 1.4,
                       ),
-                      // Show URL preview if URL is detected
-                      if (_detectedUrl != null)
-                        UrlLinkPreview(url: _detectedUrl!),
-                      if (widget.contentWidget != null) ...[
-                        const SizedBox(height: 12.0),
-                        widget.contentWidget!,
-                      ],
-                      if (post.postType != ApiPostType.Original) ...[
-                        const SizedBox(height: 12),
-                        if (post.parentPost case final original?)
-                          _buildEmbeddedOriginal(original)
-                        else
-                          const Text('Original post unavailable', style: TextStyle(color: Colors.grey)),
-                      ],
+                      onUrlDetected: (url) {
+                        if (_detectedUrl != url) {
+                          setState(() => _detectedUrl = url);
+                        }
+                      },
+                    ),
+                    if (_detectedUrl != null)
+                      UrlLinkPreview(url: _detectedUrl!),
+                    if (widget.contentWidget != null) ...[
+                      const SizedBox(height: 12.0),
+                      widget.contentWidget!,
                     ],
-                  ),
-                  const SizedBox(height: 16.0),
-                ],
+                    if (post.postType == ApiPostType.Quote) ...[
+                      const SizedBox(height: 12),
+                      _buildOriginalOrUnavailable(),
+                    ],
+                    const SizedBox(height: 16.0),
+                  ],
+                ),
               ),
-            ),
+            ],
             _buildInteractionBar(),
           ],
         ),
@@ -120,12 +117,29 @@ class _PostBaseState extends State<PostBase> {
 
   Widget _buildEmbeddedOriginal(PostModel original) {
     return DecoratedBox(
-      decoration: BoxDecoration(border: Border.all(color: const Color(0xFFE5E7EB)), borderRadius: BorderRadius.circular(12)),
+      decoration: BoxDecoration(
+        border: Border.all(color: const Color(0xFFE5E7EB)),
+        borderRadius: BorderRadius.circular(12),
+      ),
       child: Padding(
         padding: const EdgeInsets.all(12),
         child: PostBase(post: original, isInDetailScreen: true),
       ),
     );
+  }
+
+  Widget _buildOriginalOrUnavailable() {
+    final original = post.parentPost;
+    if (post.originalPostUnavailable || original == null) {
+      return const Padding(
+        padding: EdgeInsets.only(left: 55, right: 12, bottom: 12),
+        child: Text(
+          'This post is unavailable',
+          style: TextStyle(color: Colors.grey),
+        ),
+      );
+    }
+    return _buildEmbeddedOriginal(original);
   }
 
   Widget _buildHeader() {
@@ -281,6 +295,31 @@ class _PostBaseState extends State<PostBase> {
   }
 
   Future<void> _handleShare() async {
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      builder:
+          (sheetContext) => SafeArea(
+            child: Wrap(
+              children: [
+                ListTile(
+                  leading: const Icon(Icons.repeat),
+                  title: const Text('Repost'),
+                  onTap: () => Navigator.pop(sheetContext, 'repost'),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.format_quote),
+                  title: const Text('Quote'),
+                  onTap: () => Navigator.pop(sheetContext, 'quote'),
+                ),
+              ],
+            ),
+          ),
+    );
+    if (!mounted || action == null) return;
+    if (action == 'quote') {
+      await PostComposition.show(context, (_) {}, quotePost: post);
+      return;
+    }
     final success = await _postController.createRepost(post.id);
     if (!mounted) return;
     if (success) setState(() {});

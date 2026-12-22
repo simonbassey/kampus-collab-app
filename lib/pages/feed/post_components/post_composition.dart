@@ -6,22 +6,29 @@ import '../../../models/post_model.dart';
 import '../../../controllers/post_controller.dart';
 import '../../../controllers/student_profile_controller.dart';
 import '../../../services/image_upload_service.dart';
+import '../../../widgets/safe_network_image.dart';
 
 class PostComposition extends StatefulWidget {
   final Function(PostModel) onPostCreated;
+  final PostModel? quotePost;
 
-  const PostComposition({Key? key, required this.onPostCreated})
+  const PostComposition({Key? key, required this.onPostCreated, this.quotePost})
     : super(key: key);
 
   static Future<void> show(
     BuildContext context,
-    Function(PostModel) onPostCreated,
-  ) async {
+    Function(PostModel) onPostCreated, {
+    PostModel? quotePost,
+  }) async {
     await showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (context) => PostComposition(onPostCreated: onPostCreated),
+      builder:
+          (context) => PostComposition(
+            onPostCreated: onPostCreated,
+            quotePost: quotePost,
+          ),
     );
   }
 
@@ -65,6 +72,8 @@ class _PostCompositionState extends State<PostComposition> {
           children: [
             _buildHeader(),
             _buildContentField(),
+            if (widget.quotePost case final original?)
+              _buildQuotePreview(original),
             if (_showLinkField) _buildLinkField(),
             if (_selectedImages.isNotEmpty) _buildImagePreviews(),
             _buildActionButtons(),
@@ -75,24 +84,31 @@ class _PostCompositionState extends State<PostComposition> {
   }
 
   Widget _buildHeader() {
+    final profile =
+        Get.isRegistered<StudentProfileController>()
+            ? Get.find<StudentProfileController>().studentProfile.value
+            : null;
     return Row(
       children: [
-        const CircleAvatar(
+        SafeNetworkAvatar(
+          imageUrl: profile?.profilePhotoUrl,
           radius: 20.0,
-          backgroundImage: NetworkImage(
-            'https://randomuser.me/api/portraits/men/1.jpg',
-          ),
+          backgroundColor: const Color(0xFFEEF5FF),
+          fallbackIcon: Icons.person,
+          fallbackIconColor: const Color(0xFF5796FF),
         ),
         const SizedBox(width: 12.0),
-        const Column(
+        Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Create Post',
+              widget.quotePost == null ? 'Create Post' : 'Quote post',
               style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16.0),
             ),
             Text(
-              'Share your thoughts',
+              widget.quotePost == null
+                  ? 'Share your thoughts'
+                  : 'Add your thoughts to this post',
               style: TextStyle(color: Colors.grey, fontSize: 12.0),
             ),
           ],
@@ -117,6 +133,39 @@ class _PostCompositionState extends State<PostComposition> {
           border: OutlineInputBorder(),
           contentPadding: EdgeInsets.all(12.0),
         ),
+      ),
+    );
+  }
+
+  Widget _buildQuotePreview(PostModel original) {
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        border: Border.all(color: const Color(0xFFE5E7EB)),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '${original.userName}  @${original.userHandle}',
+            style: const TextStyle(fontWeight: FontWeight.w600),
+          ),
+          if (original.content.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(
+              original.content,
+              maxLines: 4,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ],
+          if (original.images.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text('${original.images.length} attachment(s)'),
+          ],
+        ],
       ),
     );
   }
@@ -328,6 +377,10 @@ class _PostCompositionState extends State<PostComposition> {
         content: content,
         contentType: contentType,
         mediaUrls: mediaUrls,
+        parentId:
+            widget.quotePost == null ? null : int.parse(widget.quotePost!.id),
+        postType: widget.quotePost == null ? 'Original' : 'Quote',
+        mentions: const [],
       );
       if (created == null) {
         throw Exception(controller.error.value);

@@ -5,6 +5,11 @@ import 'package:get/get.dart';
 import 'authenticated_http_client.dart';
 
 class ApiService {
+  ApiService({http.Client? client})
+    : _client = client ?? AuthenticatedHttpClient.instance;
+
+  final http.Client _client;
+
   Uri _url(String endpoint) {
     final parsed = Uri.tryParse(endpoint);
     if (parsed != null && parsed.hasScheme) {
@@ -42,7 +47,7 @@ class ApiService {
     final url = _url(endpoint);
     final headers = await _getHeaders();
     
-    return await AuthenticatedHttpClient.instance.get(url, headers: headers);
+    return await _client.get(url, headers: headers);
   }
 
   // POST request
@@ -50,7 +55,7 @@ class ApiService {
     final url = _url(endpoint);
     final headers = await _getHeaders();
     
-    return await AuthenticatedHttpClient.instance.post(
+    return await _client.post(
       url,
       headers: headers,
       body: body,
@@ -62,7 +67,7 @@ class ApiService {
     final url = _url(endpoint);
     final headers = await _getHeaders();
     
-    return await AuthenticatedHttpClient.instance.put(
+    return await _client.put(
       url,
       headers: headers,
       body: body,
@@ -74,6 +79,6 @@ class ApiService {
     final url = _url(endpoint);
     final headers = await _getHeaders();
     
-    return await AuthenticatedHttpClient.instance.delete(url, headers: headers);
+    return await _client.delete(url, headers: headers);
   }
 }

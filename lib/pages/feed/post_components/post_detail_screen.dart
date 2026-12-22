@@ -8,6 +8,7 @@ import 'text_post.dart';
 import 'image_post.dart';
 import 'link_post.dart';
 import 'comment_item.dart';
+import 'post_composition.dart';
 import '../../../utils/profile_image_provider.dart';
 
 class PostDetailScreen extends StatefulWidget {
@@ -344,17 +345,23 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
       ),
       child: Row(
         children: [
-          Builder(builder: (context) {
-            final profile = Get.isRegistered<StudentProfileController>()
-                ? Get.find<StudentProfileController>().studentProfile.value
-                : null;
-            final image = buildProfileImageProvider(profile?.profilePhotoUrl);
-            return CircleAvatar(
-              radius: 16,
-              backgroundImage: image,
-              child: image == null ? const Icon(Icons.person, size: 18) : null,
-            );
-          }),
+          Builder(
+            builder: (context) {
+              final profile =
+                  Get.isRegistered<StudentProfileController>()
+                      ? Get.find<StudentProfileController>()
+                          .studentProfile
+                          .value
+                      : null;
+              final image = buildProfileImageProvider(profile?.profilePhotoUrl);
+              return CircleAvatar(
+                radius: 16,
+                backgroundImage: image,
+                child:
+                    image == null ? const Icon(Icons.person, size: 18) : null,
+              );
+            },
+          ),
           const SizedBox(width: 12.0),
           Expanded(
             child: TextField(
@@ -403,19 +410,11 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 ListTile(
-                  leading: const Icon(Icons.share),
+                  leading: const Icon(Icons.share_outlined),
                   title: const Text('Repost'),
                   onTap: () {
                     Navigator.pop(context);
-                    _createRepost();
-                  },
-                ),
-                ListTile(
-                  leading: const Icon(Icons.format_quote),
-                  title: const Text('Quote post'),
-                  onTap: () {
-                    Navigator.pop(context);
-                    _quotePost();
+                    _showShareOptions();
                   },
                 ),
                 ListTile(
@@ -566,38 +565,33 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
     );
   }
 
-  Future<void> _quotePost() async {
-    final quoteController = TextEditingController();
-    final quote = await showDialog<String>(
+  Future<void> _showShareOptions() async {
+    final action = await showModalBottomSheet<String>(
       context: context,
       builder:
-          (dialogContext) => AlertDialog(
-            title: const Text('Quote post'),
-            content: TextField(
-              controller: quoteController,
-              autofocus: true,
-              maxLength: 300,
-              maxLines: 4,
-              decoration: const InputDecoration(hintText: 'Add your thoughts'),
+          (sheetContext) => SafeArea(
+            child: Wrap(
+              children: [
+                ListTile(
+                  leading: const Icon(Icons.repeat),
+                  title: const Text('Repost'),
+                  onTap: () => Navigator.pop(sheetContext, 'repost'),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.format_quote),
+                  title: const Text('Quote'),
+                  onTap: () => Navigator.pop(sheetContext, 'quote'),
+                ),
+              ],
             ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(dialogContext),
-                child: const Text('Cancel'),
-              ),
-              TextButton(
-                onPressed:
-                    () => Navigator.pop(
-                      dialogContext,
-                      quoteController.text.trim(),
-                    ),
-                child: const Text('Post quote'),
-              ),
-            ],
           ),
     );
-    quoteController.dispose();
-    if (quote != null && quote.isNotEmpty) await _createRepost(quote: quote);
+    if (!mounted || action == null) return;
+    if (action == 'quote') {
+      await PostComposition.show(context, (_) {}, quotePost: post);
+    } else {
+      await _createRepost();
+    }
   }
 
   Future<void> _showRelatedPosts(String relation) async {

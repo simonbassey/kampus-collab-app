@@ -8,7 +8,9 @@ import '../controllers/auth_controller.dart';
 import '../constants/api.dart';
 
 class PostService {
-  final ApiService _apiService = ApiService();
+  PostService({ApiService? apiService}) : _apiService = apiService ?? ApiService();
+
+  final ApiService _apiService;
   final AuthService _authService = AuthService();
 
   /// Fetch one page of the global feed.
@@ -131,6 +133,7 @@ class PostService {
     String audience = 'Public',
     int? parentId,
     String postType = 'Original',
+    List<Map<String, dynamic>> mentions = const [],
   }) async {
     try {
       // Prepare request body according to simplified API structure
@@ -140,6 +143,7 @@ class PostService {
         'mediaUrls': mediaUrls ?? [],
         'audience': audience,
         'postType': postType,
+        'mentions': mentions,
       };
 
       // Only include parentId if it's not null and not 0 (for replies/comments)
@@ -323,37 +327,23 @@ class PostService {
   }
 
   Future<PostModel> createRepost(String postId, {String? quote}) async {
-    final isQuote = quote != null;
-    final response = await _apiService.post(
-      ApiConstants.createPost,
-      json.encode({
-        'content': quote ?? '',
-        'contentType': 'Text',
-        'mediaUrls': <String>[],
-        'audience': 'Public',
-        'parentId': int.parse(postId),
-        'postType': isQuote ? 'Quote' : 'Repost',
-      }),
+    final content = quote ?? '';
+    if (quote != null && content.trim().isEmpty) {
+      throw ArgumentError.value(
+        quote,
+        'quote',
+        'Quote content cannot be empty',
+      );
+    }
+    return createPost(
+      content: content,
+      contentType: 'Text',
+      mediaUrls: const [],
+      audience: 'Public',
+      parentId: int.parse(postId),
+      postType: quote == null ? 'Repost' : 'Quote',
+      mentions: const [],
     );
-    if (!ApiConstants.isSuccessfulStatusCode(response.statusCode)) {
-      throw Exception(
-        'Failed to ${isQuote ? 'quote' : 'repost'}: ${response.statusCode}',
-      );
-    }
-    if (response.body.trim().isEmpty) {
-      return PostModel(
-        id: '', userId: '', userName: '', userAvatar: '', userHandle: '',
-        userRole: '', content: quote ?? '', createdAt: DateTime.now(),
-        type: PostType.text,
-        postType: isQuote ? ApiPostType.Quote : ApiPostType.Repost,
-      );
-    }
-    final decoded = json.decode(response.body);
-    final data =
-        decoded is Map && decoded['data'] is Map ? decoded['data'] : decoded;
-    if (data is! Map)
-      throw const FormatException('Invalid created post response');
-    return PostModel.fromJson(Map<String, dynamic>.from(data));
   }
 
   // Handle 401 Unauthorized - logout user
