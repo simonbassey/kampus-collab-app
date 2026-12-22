@@ -2,6 +2,8 @@ import 'package:get/get.dart';
 import '../controllers/auth_controller.dart';
 import '../controllers/student_profile_controller.dart';
 import '../services/auth_service.dart';
+import '../services/social_auth/google_auth_provider.dart';
+import '../services/social_auth/social_auth_provider.dart';
 import '../services/student_profile_service.dart';
 
 class AppBinding extends Bindings {
@@ -9,11 +11,17 @@ class AppBinding extends Bindings {
   void dependencies() {
     // Register services first
     Get.lazyPut<AuthService>(() => AuthService());
+    Get.lazyPut<SocialAuthProviderAdapter>(() => GoogleAuthProviderAdapter());
     Get.lazyPut<StudentProfileService>(() => StudentProfileService());
-    
+
     // Register AuthController first and make it immediately available
-    Get.put<AuthController>(AuthController());
-    
+    Get.put<AuthController>(
+      AuthController(
+        authService: Get.find<AuthService>(),
+        socialAuthProvider: Get.find<SocialAuthProviderAdapter>(),
+      ),
+    );
+
     // Then register StudentProfileController that depends on AuthController
     // Using Get.put instead of Get.lazyPut to ensure it's immediately available
     Get.put<StudentProfileController>(StudentProfileController());
