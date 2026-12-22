@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import '../constants/api.dart';
 import '../models/student_profile_model.dart';
+import '../models/person_recommendation_model.dart';
 import 'authenticated_http_client.dart';
 import 'auth_token_store.dart';
 
@@ -26,6 +27,34 @@ class StudentProfileService {
     } catch (_) {}
     if (message.isEmpty) message = 'No error message returned by server';
     return 'HTTP ${response.statusCode}: $message';
+  }
+
+  Future<({List<PersonRecommendationModel> people, bool hasMore})>
+  getPeopleRecommendations({int page = 0}) async {
+    final uri = Uri.parse(ApiConstants.peopleRecommendations)
+        .replace(queryParameters: {'page': '$page'});
+    final response = await AuthenticatedHttpClient.instance.get(
+      uri,
+      headers: await _authHeaders(),
+    );
+    if (!ApiConstants.isSuccessfulStatusCode(response.statusCode)) {
+      throw Exception(_responseError(response));
+    }
+    final decoded = jsonDecode(response.body);
+    if (decoded is! Map) throw const FormatException('Invalid recommendations response');
+    final envelope = decoded['data'] is Map ? decoded['data'] as Map : decoded;
+    final rawItems = envelope['items'] ?? envelope['results'] ?? envelope['users'] ?? envelope['content'] ?? (decoded['data'] is List ? decoded['data'] : null);
+    if (rawItems is! List) throw const FormatException('Invalid recommendations page');
+    final people = rawItems.whereType<Map>().map((item) =>
+      PersonRecommendationModel.fromJson(Map<String, dynamic>.from(item)))
+      .where((person) => person.userId.isNotEmpty).toList();
+    final currentPage = envelope['page'] ?? envelope['pageNumber'] ?? page;
+    final hasMore = envelope['hasNext'] == true || envelope['hasMore'] == true ||
+        (envelope['totalPages'] is num && currentPage is num &&
+         currentPage + 1 < (envelope['totalPages'] as num)) ||
+        (envelope['totalCount'] is num && envelope['pageSize'] is num && currentPage is num &&
+         (currentPage + 1) * (envelope['pageSize'] as num) < (envelope['totalCount'] as num));
+    return (people: people, hasMore: hasMore);
   }
 
   Future<bool> followUser(String userId) async {
