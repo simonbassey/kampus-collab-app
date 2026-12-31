@@ -17,6 +17,7 @@ import '../pages/splash_screen.dart';
 import '../pages/first_screen.dart';
 import '../pages/auth/login_screen.dart';
 import '../pages/auth/signup_screen.dart';
+import '../pages/vault/vault_screens.dart';
 
 class AppPages {
   static const initial = '/splash';
@@ -54,6 +55,17 @@ class AppPages {
     GetPage(name: '/chat_ai', page: () => const ChatAIPage()),
     GetPage(name: '/feed-search', page: () => const FeedSearchScreen()),
     GetPage(name: '/edit-profile', page: () => const EditProfilePage()),
-    GetPage(name: '/edit-student-details', page: () => const EditStudentDetailsPage()),
+    GetPage(
+      name: '/edit-student-details',
+      page: () => const EditStudentDetailsPage(),
+    ),
+    GetPage(name: '/vault', page: () => const VaultEntryScreen()),
+    GetPage(name: '/vault/levels', page: () => const VaultLevelScreen()),
+    GetPage(name: '/vault/courses', page: () => const VaultCourseScreen()),
+    GetPage(
+      name: '/vault/past-questions',
+      page: () => const VaultPastQuestionsScreen(),
+    ),
+    GetPage(name: '/vault/preview', page: () => const VaultPdfPreviewScreen()),
   ];
 }

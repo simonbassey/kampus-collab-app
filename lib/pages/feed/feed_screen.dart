@@ -264,7 +264,11 @@ class _FeedScreenState extends State<FeedScreen>
     return Scaffold(
       bottomNavigationBar: CustomBottomNavBar(
         currentIndex: 0,
-        onTap: (index) {},
+        onTap: (index) {
+          if (index == 3) {
+            Get.toNamed('/vault');
+          }
+        },
       ),
       backgroundColor: Colors.white,
       body: SafeArea(
@@ -322,7 +326,9 @@ class _FeedScreenState extends State<FeedScreen>
                                 child: SizedBox(
                                   width: 18,
                                   height: 18,
-                                  child: CircularProgressIndicator(strokeWidth: 2),
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
                                 ),
                               ),
                             );
@@ -331,8 +337,13 @@ class _FeedScreenState extends State<FeedScreen>
                               _postController.hasMore) {
                             return Center(
                               child: TextButton(
-                                onPressed: () => _postController.loadFeed(showLoading: false),
-                                child: const Text('Could not load more posts. Tap to retry.'),
+                                onPressed:
+                                    () => _postController.loadFeed(
+                                      showLoading: false,
+                                    ),
+                                child: const Text(
+                                  'Could not load more posts. Tap to retry.',
+                                ),
                               ),
                             );
                           }
