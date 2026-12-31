@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:get/get.dart';
+import 'package:url_launcher/url_launcher.dart';
+import '../../controllers/vault_controller.dart';
+import '../../models/vault_resource_model.dart';
 
 class VaultColors {
   static const blue700 = Color(0xFF3E6BB5);
@@ -412,16 +415,24 @@ class _SemesterSelector extends StatelessWidget {
   }
 }
 
-class VaultCourseScreen extends StatelessWidget {
+class VaultCourseScreen extends StatefulWidget {
   const VaultCourseScreen({super.key});
 
-  static const courses = <({String code, String title})>[
-    (code: 'CSC1101', title: 'Introduction to computer science'),
-    (code: 'CSC1101', title: 'Introduction to computer science'),
-    (code: 'CSC1101', title: 'Introduction to computer science'),
-    (code: 'CSC1101', title: 'Introduction to computer science'),
-    (code: 'CSC1101', title: 'Introduction to computer science'),
-  ];
+  @override
+  State<VaultCourseScreen> createState() => _VaultCourseScreenState();
+}
+
+class _VaultCourseScreenState extends State<VaultCourseScreen> {
+  late final VaultController controller;
+
+  @override
+  void initState() {
+    super.initState();
+    controller = Get.find<VaultController>();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && controller.resources.isEmpty) controller.loadResources();
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -434,58 +445,126 @@ class VaultCourseScreen extends StatelessWidget {
           children: [
             const _DetailHeader(title: 'Computer science'),
             Expanded(
-              child: ListView.separated(
-                padding: const EdgeInsets.fromLTRB(17, 34, 17, 24),
-                itemCount: courses.length,
-                separatorBuilder: (_, __) => const SizedBox(height: 12),
-                itemBuilder: (context, index) {
-                  final course = courses[index];
-                  return InkWell(
-                    onTap: () => Get.toNamed('/vault/past-questions'),
-                    borderRadius: BorderRadius.circular(8),
-                    child: Container(
-                      height: 70,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 10,
-                      ),
-                      decoration: BoxDecoration(
-                        color: VaultColors.card,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          SizedBox(
-                            height: 24,
-                            child: Text(
-                              course.code,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 16,
-                                fontWeight: FontWeight.w500,
-                                height: 24 / 16,
-                              ),
-                            ),
-                          ),
-                          SizedBox(
-                            height: 22,
-                            child: Text(
-                              course.title,
-                              style: const TextStyle(
-                                color: Color(0xFFB9B9B9),
-                                fontSize: 14,
-                                fontWeight: FontWeight.w400,
-                                height: 22 / 14,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
+              child: Obx(() {
+                final courses = <String, String>{};
+                final courseCodes = <String, String?>{};
+                for (final resource in controller.resources) {
+                  if (resource.isQuestionPaper) {
+                    final code = resource.courseCode?.trim();
+                    final label =
+                        code?.isNotEmpty == true ? code! : resource.title;
+                    courseCodes[label] = code?.isNotEmpty == true ? code : null;
+                    courses.putIfAbsent(
+                      label,
+                      () =>
+                          resource.courseTitle ??
+                          (code?.isNotEmpty == true
+                              ? resource.title
+                              : 'Past questions'),
+                    );
+                  }
+                }
+                if (controller.isLoading.value && courses.isEmpty) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+                if (controller.error.value.isNotEmpty && courses.isEmpty) {
+                  return _VaultLoadError(
+                    message: controller.error.value,
+                    onRetry: () => controller.loadResources(),
+                  );
+                }
+                if (courses.isEmpty && !controller.hasMore.value) {
+                  return const Center(
+                    child: Text(
+                      'No courses available',
+                      style: TextStyle(color: Colors.white70),
                     ),
                   );
-                },
-              ),
+                }
+                final entries = courses.entries.toList();
+                return NotificationListener<ScrollNotification>(
+                  onNotification: (notification) {
+                    if (notification.metrics.extentAfter < 160) {
+                      controller.loadMore();
+                    }
+                    return false;
+                  },
+                  child: ListView.separated(
+                    padding: const EdgeInsets.fromLTRB(17, 34, 17, 24),
+                    itemCount:
+                        entries.length +
+                        ((controller.hasMore.value ||
+                                controller.isLoadingMore.value ||
+                                controller.error.value.isNotEmpty &&
+                                    entries.isNotEmpty)
+                            ? 1
+                            : 0),
+                    separatorBuilder: (_, __) => const SizedBox(height: 12),
+                    itemBuilder: (context, index) {
+                      if (index >= entries.length) {
+                        return _VaultPageFooter(
+                          isLoading: controller.isLoadingMore.value,
+                          error: controller.error.value,
+                          onLoadMore: controller.loadMore,
+                        );
+                      }
+                      final course = entries[index];
+                      return InkWell(
+                        onTap:
+                            () => Get.toNamed(
+                              '/vault/past-questions',
+                              arguments: {
+                                'courseCode': courseCodes[course.key],
+                                if (courseCodes[course.key] == null)
+                                  'search': course.key,
+                              },
+                            ),
+                        borderRadius: BorderRadius.circular(8),
+                        child: Container(
+                          height: 70,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 10,
+                          ),
+                          decoration: BoxDecoration(
+                            color: VaultColors.card,
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              SizedBox(
+                                height: 24,
+                                child: Text(
+                                  course.key,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w500,
+                                    height: 24 / 16,
+                                  ),
+                                ),
+                              ),
+                              SizedBox(
+                                height: 22,
+                                child: Text(
+                                  course.value,
+                                  style: const TextStyle(
+                                    color: Color(0xFFB9B9B9),
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w400,
+                                    height: 22 / 14,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                );
+              }),
             ),
             const VaultHomeIndicator(),
           ],
@@ -613,10 +692,38 @@ class _DetailHeader extends StatelessWidget {
   }
 }
 
-class VaultPastQuestionsScreen extends StatelessWidget {
+class VaultPastQuestionsScreen extends StatefulWidget {
   const VaultPastQuestionsScreen({super.key});
 
-  static const years = <String>['2010', '2011', '2020'];
+  @override
+  State<VaultPastQuestionsScreen> createState() =>
+      _VaultPastQuestionsScreenState();
+}
+
+class _VaultPastQuestionsScreenState extends State<VaultPastQuestionsScreen> {
+  late final VaultController controller;
+  late final String? courseCode;
+  late final String? search;
+  int? selectedYear;
+
+  @override
+  void initState() {
+    super.initState();
+    controller = Get.find<VaultController>();
+    courseCode =
+        Get.arguments is Map
+            ? (Get.arguments as Map)['courseCode'] as String?
+            : null;
+    search =
+        Get.arguments is Map
+            ? (Get.arguments as Map)['search'] as String?
+            : null;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        controller.loadResources(courseCode: courseCode, search: search);
+      }
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -627,16 +734,86 @@ class VaultPastQuestionsScreen extends StatelessWidget {
         bottom: false,
         child: Column(
           children: [
-            _PastQuestionsHeader(),
-            Expanded(
-              child: ListView.separated(
-                padding: const EdgeInsets.fromLTRB(16, 34, 16, 24),
-                itemCount: years.length,
-                separatorBuilder: (_, __) => const SizedBox(height: 16),
-                itemBuilder: (context, index) {
-                  return _PastQuestionCard(year: years[index]);
+            Obx(
+              () => _PastQuestionsHeader(
+                courseCode: courseCode,
+                years: controller.availableExamYears.toList(),
+                selectedYear: selectedYear,
+                count:
+                    courseCode == null
+                        ? controller.resources
+                            .where((resource) => resource.isQuestionPaper)
+                            .length
+                        : controller.totalCount.value,
+                onYearSelected: (year) {
+                  setState(() => selectedYear = year);
+                  controller.loadResources(
+                    courseCode: courseCode,
+                    search: search,
+                    examYear: year,
+                  );
                 },
               ),
+            ),
+            Expanded(
+              child: Obx(() {
+                final papers =
+                    controller.resources
+                        .where((resource) => resource.isQuestionPaper)
+                        .toList();
+                if (controller.isLoading.value && papers.isEmpty) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+                if (controller.error.value.isNotEmpty && papers.isEmpty) {
+                  return _VaultLoadError(
+                    message: controller.error.value,
+                    onRetry:
+                        () => controller.loadResources(
+                          courseCode: courseCode,
+                          search: search,
+                        ),
+                  );
+                }
+                if (papers.isEmpty &&
+                    !controller.hasMore.value &&
+                    controller.error.value.isEmpty) {
+                  return const Center(
+                    child: Text(
+                      'No past questions available',
+                      style: TextStyle(color: Colors.white70),
+                    ),
+                  );
+                }
+                return NotificationListener<ScrollNotification>(
+                  onNotification: (notification) {
+                    if (notification.metrics.extentAfter < 160) {
+                      controller.loadMore();
+                    }
+                    return false;
+                  },
+                  child: ListView.separated(
+                    padding: const EdgeInsets.fromLTRB(16, 34, 16, 24),
+                    itemCount:
+                        papers.length +
+                        ((controller.hasMore.value ||
+                                controller.isLoadingMore.value ||
+                                controller.error.value.isNotEmpty &&
+                                    papers.isNotEmpty)
+                            ? 1
+                            : 0),
+                    separatorBuilder: (_, __) => const SizedBox(height: 16),
+                    itemBuilder:
+                        (context, index) =>
+                            index < papers.length
+                                ? _PastQuestionCard(resource: papers[index])
+                                : _VaultPageFooter(
+                                  isLoading: controller.isLoadingMore.value,
+                                  error: controller.error.value,
+                                  onLoadMore: controller.loadMore,
+                                ),
+                  ),
+                );
+              }),
             ),
             const VaultHomeIndicator(),
           ],
@@ -647,6 +824,20 @@ class VaultPastQuestionsScreen extends StatelessWidget {
 }
 
 class _PastQuestionsHeader extends StatelessWidget {
+  final String? courseCode;
+  final int count;
+  final List<int> years;
+  final int? selectedYear;
+  final ValueChanged<int?> onYearSelected;
+
+  const _PastQuestionsHeader({
+    this.courseCode,
+    required this.count,
+    required this.years,
+    required this.selectedYear,
+    required this.onYearSelected,
+  });
+
   @override
   Widget build(BuildContext context) {
     return Container(
@@ -676,7 +867,7 @@ class _PastQuestionsHeader extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 8),
-          const Expanded(
+          Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -689,7 +880,7 @@ class _PastQuestionsHeader extends StatelessWidget {
                     height: 24 / 16,
                   ),
                 ),
-                SizedBox(height: 8),
+                SizedBox(height: 2),
                 Row(
                   children: [
                     SizedBox(
@@ -700,7 +891,7 @@ class _PastQuestionsHeader extends StatelessWidget {
                         child: Row(
                           children: [
                             Text(
-                              'CSC1101',
+                              courseCode ?? 'All courses',
                               style: TextStyle(
                                 color: Colors.white,
                                 fontSize: 14,
@@ -720,26 +911,53 @@ class _PastQuestionsHeader extends StatelessWidget {
                     SizedBox(width: 28),
                     SizedBox(
                       width: 78,
+                      height: 24,
                       child: FittedBox(
                         fit: BoxFit.scaleDown,
                         alignment: Alignment.centerLeft,
-                        child: Row(
-                          children: [
-                            Text(
-                              'All years',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 14,
-                                height: 24 / 14,
-                              ),
+                        child: Theme(
+                          data: Theme.of(context).copyWith(
+                            materialTapTargetSize:
+                                MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          child: PopupMenuButton<int>(
+                            padding: EdgeInsets.zero,
+                            onSelected:
+                                (year) =>
+                                    onYearSelected(year == 0 ? null : year),
+                            itemBuilder:
+                                (context) => [
+                                  const PopupMenuItem<int>(
+                                    value: 0,
+                                    child: Text('All years'),
+                                  ),
+                                  ...years.map(
+                                    (year) => PopupMenuItem<int>(
+                                      value: year,
+                                      child: Text('$year'),
+                                    ),
+                                  ),
+                                ],
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  selectedYear?.toString() ?? 'All years',
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 14,
+                                    height: 24 / 14,
+                                  ),
+                                ),
+                                const SizedBox(width: 4),
+                                const Icon(
+                                  Icons.keyboard_arrow_down_rounded,
+                                  color: Colors.white,
+                                  size: 24,
+                                ),
+                              ],
                             ),
-                            SizedBox(width: 4),
-                            Icon(
-                              Icons.keyboard_arrow_down_rounded,
-                              color: Colors.white,
-                              size: 24,
-                            ),
-                          ],
+                          ),
                         ),
                       ),
                     ),
@@ -748,7 +966,7 @@ class _PastQuestionsHeader extends StatelessWidget {
               ],
             ),
           ),
-          const SizedBox(
+          SizedBox(
             width: 85,
             height: 48,
             child: Column(
@@ -757,7 +975,7 @@ class _PastQuestionsHeader extends StatelessWidget {
                 SizedBox(
                   height: 24,
                   child: Text(
-                    '10',
+                    '$count',
                     style: TextStyle(
                       color: Colors.white,
                       fontSize: 14,
@@ -786,9 +1004,9 @@ class _PastQuestionsHeader extends StatelessWidget {
 }
 
 class _PastQuestionCard extends StatelessWidget {
-  final String year;
+  final VaultResourceModel resource;
 
-  const _PastQuestionCard({required this.year});
+  const _PastQuestionCard({required this.resource});
 
   @override
   Widget build(BuildContext context) {
@@ -806,7 +1024,9 @@ class _PastQuestionCard extends StatelessWidget {
           const VaultPdfIcon(size: 50),
           const SizedBox(height: 12),
           Text(
-            'CSC1101 - $year',
+            resource.examYear == null
+                ? resource.title
+                : '${resource.courseCode ?? resource.title} - ${resource.examYear}',
             style: const TextStyle(
               color: VaultColors.neutral700,
               fontSize: 14,
@@ -819,8 +1039,10 @@ class _PastQuestionCard extends StatelessWidget {
             width: 71,
             child: ElevatedButton(
               onPressed:
-                  () =>
-                      Get.toNamed('/vault/preview', arguments: {'year': year}),
+                  () => Get.toNamed(
+                    '/vault/preview',
+                    arguments: {'id': resource.id},
+                  ),
               style: ElevatedButton.styleFrom(
                 elevation: 0,
                 backgroundColor: Colors.white,
@@ -846,12 +1068,72 @@ class _PastQuestionCard extends StatelessWidget {
   }
 }
 
-class VaultPdfPreviewScreen extends StatelessWidget {
+class VaultPdfPreviewScreen extends StatefulWidget {
   const VaultPdfPreviewScreen({super.key});
 
   @override
+  State<VaultPdfPreviewScreen> createState() => _VaultPdfPreviewScreenState();
+}
+
+class _VaultPdfPreviewScreenState extends State<VaultPdfPreviewScreen> {
+  late final int? resourceId;
+  late Future<VaultFileAccessModel?> fileAccess;
+
+  @override
+  void initState() {
+    super.initState();
+    final id = Get.arguments is Map ? (Get.arguments as Map)['id'] : null;
+    resourceId = id is int ? id : null;
+    fileAccess = _requestFileAccess();
+  }
+
+  Future<VaultFileAccessModel?> _requestFileAccess() {
+    if (resourceId == null) return Future.value(null);
+    return Get.find<VaultController>().getFileAccess(resourceId!);
+  }
+
+  void _retryFileAccess() {
+    setState(() => fileAccess = _requestFileAccess());
+  }
+
+  Future<void> _openFile(VaultFileAccessModel access) async {
+    try {
+      var currentAccess = access;
+      if (!currentAccess.expiresAt.isAfter(
+        DateTime.now().add(const Duration(seconds: 10)),
+      )) {
+        currentAccess =
+            await _requestFileAccess() ??
+            (throw StateError('Temporary PDF access could not be refreshed.'));
+      }
+      var launched = await launchUrl(
+        currentAccess.url,
+        mode: LaunchMode.externalApplication,
+      );
+      if (!launched) {
+        final refreshed = await _requestFileAccess();
+        if (refreshed != null) {
+          currentAccess = refreshed;
+          launched = await launchUrl(
+            currentAccess.url,
+            mode: LaunchMode.externalApplication,
+          );
+        }
+      }
+      if (!launched) throw StateError('Could not open this PDF.');
+    } catch (exception) {
+      if (mounted) {
+        Get.snackbar(
+          'Vault',
+          exception.toString().replaceFirst('Bad state: ', ''),
+        );
+        _retryFileAccess();
+      }
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final year = Get.arguments?['year'] as String? ?? '2010';
     return Scaffold(
       backgroundColor: VaultColors.screenLight,
       body: SafeArea(
@@ -899,30 +1181,35 @@ class VaultPdfPreviewScreen extends StatelessWidget {
                 ),
                 child: Stack(
                   children: [
-                    Positioned(
-                      left: 24,
-                      top: 18,
-                      child: Text(
-                        'CSC1101 - $year',
-                        style: const TextStyle(
-                          color: Colors.black,
-                          fontSize: 14,
-                          height: 24 / 14,
-                        ),
-                      ),
-                    ),
                     Center(
-                      child: Transform.rotate(
-                        angle: -0.954,
-                        child: const Text(
-                          'PAST QUESTIONS',
-                          style: TextStyle(
-                            color: Colors.black,
-                            fontSize: 14,
-                            fontWeight: FontWeight.w400,
-                            height: 24 / 14,
-                          ),
-                        ),
+                      child: FutureBuilder<VaultFileAccessModel?>(
+                        future: fileAccess,
+                        builder: (context, snapshot) {
+                          if (snapshot.connectionState ==
+                              ConnectionState.waiting) {
+                            return const CircularProgressIndicator();
+                          }
+                          if (snapshot.hasError || snapshot.data == null) {
+                            return Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Text(
+                                  'PDF access is unavailable',
+                                  style: TextStyle(color: Colors.black),
+                                ),
+                                TextButton(
+                                  onPressed: _retryFileAccess,
+                                  child: const Text('Try again'),
+                                ),
+                              ],
+                            );
+                          }
+                          return ElevatedButton.icon(
+                            onPressed: () => _openFile(snapshot.data!),
+                            icon: const Icon(Icons.open_in_new),
+                            label: const Text('Open PDF'),
+                          );
+                        },
                       ),
                     ),
                   ],
@@ -1049,6 +1336,63 @@ class VaultHomeIndicator extends StatelessWidget {
         decoration: BoxDecoration(
           color: Colors.white,
           borderRadius: BorderRadius.circular(3),
+        ),
+      ),
+    );
+  }
+}
+
+class _VaultLoadError extends StatelessWidget {
+  const _VaultLoadError({required this.message, required this.onRetry});
+
+  final String message;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) => Center(
+    child: Padding(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            message,
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: Colors.white70),
+          ),
+          const SizedBox(height: 12),
+          TextButton(onPressed: onRetry, child: const Text('Try again')),
+        ],
+      ),
+    ),
+  );
+}
+
+class _VaultPageFooter extends StatelessWidget {
+  const _VaultPageFooter({
+    required this.isLoading,
+    required this.error,
+    required this.onLoadMore,
+  });
+
+  final bool isLoading;
+  final String error;
+  final VoidCallback onLoadMore;
+
+  @override
+  Widget build(BuildContext context) {
+    if (isLoading) {
+      return const Padding(
+        padding: EdgeInsets.all(16),
+        child: Center(child: CircularProgressIndicator()),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: TextButton(
+        onPressed: onLoadMore,
+        child: Text(
+          error.isEmpty ? 'Load more' : 'Could not load more. Try again.',
         ),
       ),
     );

@@ -18,6 +18,7 @@ import '../pages/first_screen.dart';
 import '../pages/auth/login_screen.dart';
 import '../pages/auth/signup_screen.dart';
 import '../pages/vault/vault_screens.dart';
+import '../pages/inbox/inbox_screens.dart';
 
 class AppPages {
   static const initial = '/splash';
@@ -67,5 +68,7 @@ class AppPages {
       page: () => const VaultPastQuestionsScreen(),
     ),
     GetPage(name: '/vault/preview', page: () => const VaultPdfPreviewScreen()),
+    GetPage(name: '/inbox', page: () => const InboxScreen()),
+    GetPage(name: '/inbox/conversation', page: () => const ConversationScreen()),
   ];
 }

@@ -43,7 +43,8 @@ class ApiConstants {
   static const String getUserFollowing = '$apiPrefix/users/{userId}/following';
   static const String setUsername = '$apiPrefix/users/usernames/{username}/set';
   static const String followUser = '$apiPrefix/users/{userId}/follow';
-  static const String peopleRecommendations = '$apiPrefix/people/recommendations';
+  static const String peopleRecommendations =
+      '$apiPrefix/people/recommendations';
   static const String unfollowUser = '$apiPrefix/users/{userId}/unfollow';
 
   // Post endpoints
@@ -52,6 +53,12 @@ class ApiConstants {
   static const String getPostById = '$apiPrefix/posts/{id}';
   static const String postsFeed = '$apiPrefix/posts/feed';
   static const String searchPosts = '$apiPrefix/posts/search';
+
+  // Vault resource endpoints
+  static const String vaultResources = '$apiPrefix/vault/resources';
+  static const String vaultResourceById = '$apiPrefix/vault/resources/{id}';
+  static const String vaultFileAccess =
+      '$apiPrefix/vault/resources/{id}/file-access';
 
   // Student Profile endpoints
   static const String createStudentProfile =

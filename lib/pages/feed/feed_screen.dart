@@ -265,6 +265,9 @@ class _FeedScreenState extends State<FeedScreen>
       bottomNavigationBar: CustomBottomNavBar(
         currentIndex: 0,
         onTap: (index) {
+          if (index == 1) {
+            Get.toNamed('/inbox');
+          }
           if (index == 3) {
             Get.toNamed('/vault');
           }
