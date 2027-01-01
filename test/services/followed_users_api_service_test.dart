@@ -33,8 +33,8 @@ void main() {
 
       final users = await service.getCurrentUserFollowing();
 
-      expect(requested.path, '/api/profile/me/following');
-      expect(requested.queryParameters, isEmpty);
+      expect(requested.path, '/api/following/me');
+      expect(requested.queryParameters, {'page': '1', 'pageSize': '100'});
       expect(users.single.userId, 'd8722292-6fb6-45f8-92b8-3a9f299a9e83');
       expect(users.single.profilePhotoUrl, 'https://example.test/profile.png');
     },
@@ -47,7 +47,7 @@ void main() {
           (_) async => http.Response(
             jsonEncode({
               'success': true,
-              'data': {'items': []},
+              'data': {'notItems': []},
             }),
             200,
           ),

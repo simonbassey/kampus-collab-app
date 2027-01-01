@@ -8,10 +8,12 @@ import 'package:image_picker/image_picker.dart';
 import 'package:inkstryq/controllers/messaging_controller.dart';
 import 'package:inkstryq/models/followed_user_model.dart';
 import 'package:inkstryq/models/messaging_models.dart';
+import 'package:inkstryq/models/people_models.dart';
 import 'package:inkstryq/models/student_profile_model.dart';
 import 'package:inkstryq/repositories/messaging_repository.dart';
 import 'package:inkstryq/services/followed_users_api_service.dart';
 import 'package:inkstryq/services/messaging_installation_service.dart';
+import 'package:inkstryq/services/people_api_service.dart';
 import 'package:inkstryq/services/student_profile_service.dart';
 import 'package:inkstryq/pages/inbox/inbox_screens.dart';
 
@@ -19,6 +21,65 @@ class _InboxRepository extends MessagingRepository {
   final sentMessages = <({String content, String? clientMessageId, bool attachmentOnly})>[];
   final uploads = <int>[];
   bool failNextUpload = false;
+  bool requestDeclined = false;
+  String privacy = 'Everyone';
+
+  @override
+  Future<MessageRequestPage> incomingRequests({int page = 0}) async =>
+      MessageRequestPage(
+        items: requestDeclined
+            ? const []
+            : [
+                MessageRequest(
+                  id: 501,
+                  senderId: 'requester',
+                  recipientId: 'me',
+                  status: MessageRequestStatus.pending,
+                  initialMessage: 'Hi, can we talk?',
+                  requestedAt: DateTime.utc(2027),
+                ),
+              ],
+        page: page,
+        pageSize: 20,
+        totalCount: requestDeclined ? 0 : 1,
+        hasMore: false,
+      );
+
+  @override
+  Future<MessageRequestPage> outgoingRequests({int page = 0}) async =>
+      MessageRequestPage(
+        items: const [], page: page, pageSize: 20, totalCount: 0, hasMore: false,
+      );
+
+  @override
+  Future<MessageRequestPage> pendingRequests({int page = 0}) async =>
+      incomingRequests(page: page);
+
+  @override
+  Future<MessageRequest> resolveRequest(int id, String action) async {
+    requestDeclined = action == 'decline';
+    return MessageRequest(
+      id: id,
+      senderId: 'requester',
+      recipientId: 'me',
+      status: action == 'decline'
+          ? MessageRequestStatus.declined
+          : MessageRequestStatus.accepted,
+      initialMessage: 'Hi, can we talk?',
+      requestedAt: DateTime.utc(2027),
+      resolvedAt: DateTime.utc(2027),
+    );
+  }
+
+  @override
+  Future<MessagingPrivacySettings> messagingPrivacy() async =>
+      MessagingPrivacySettings(privacy);
+
+  @override
+  Future<MessagingPrivacySettings> updateMessagingPrivacy(String value) async {
+    privacy = value;
+    return MessagingPrivacySettings(value);
+  }
 
   @override
   String newClientMessageId() => 'stable-client-message-id';
@@ -176,19 +237,33 @@ class _Installation extends MessagingInstallationService {
 class _FollowedUsers extends FollowedUsersApiService {
   @override
   Future<List<FollowedUserModel>> getCurrentUserFollowing() async => const [
-    FollowedUserModel(userId: 'p1'),
-    FollowedUserModel(userId: 'p2'),
+    FollowedUserModel(userId: 'p1', displayName: 'Precious Eyo', username: 'precious_eyo'),
+    FollowedUserModel(userId: 'p2', displayName: 'Mary Okon', username: 'mary_okon'),
   ];
 }
 
-class _FollowingProfiles extends StudentProfileService {
+class _PeopleApi extends PeopleApiService {
+  @override
+  Future<PeoplePage> search(String query, {int page = 0, int pageSize = 20}) async =>
+      PeoplePage(
+        items: [
+          PublicPerson(
+            userId: 'p2',
+            displayName: 'Mary Okon',
+            username: 'mary_okon',
+          ),
+        ],
+        page: page,
+        pageSize: pageSize,
+        totalCount: 1,
+        hasMore: false,
+      );
+}
+
+class _RequestProfiles extends StudentProfileService {
   @override
   Future<StudentProfileModel> getUserProfileById(String userId) async =>
-      StudentProfileModel(
-        userId: userId,
-        fullName: userId == 'p1' ? 'Precious Eyo' : 'Mary Okon',
-        username: userId == 'p1' ? 'precious_eyo' : 'mary_okon',
-      );
+      StudentProfileModel(userId: userId, fullName: 'Request Sender');
 }
 
 Widget _conversationHarness({
@@ -336,7 +411,7 @@ void main() {
       ),
     );
     Get.put<FollowedUsersApiService>(_FollowedUsers());
-    Get.put<StudentProfileService>(_FollowingProfiles());
+    Get.put<PeopleApiService>(_PeopleApi());
     await tester.pumpWidget(
       GetMaterialApp(
         getPages: [
@@ -576,5 +651,34 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('sent body'), findsOneWidget);
     expect(find.text('Delivered'), findsOneWidget);
+  });
+
+  testWidgets('incoming message requests can be declined and disappear', (tester) async {
+    final repository = _InboxRepository();
+    Get.put(
+      MessagingController(repository: repository, installation: _Installation()),
+    );
+    Get.put<StudentProfileService>(_RequestProfiles());
+    await tester.pumpWidget(const GetMaterialApp(home: MessageRequestsScreen()));
+    await tester.pumpAndSettle();
+    expect(find.text('Hi, can we talk?'), findsOneWidget);
+    await tester.tap(find.byTooltip('Decline request'));
+    await tester.pumpAndSettle();
+    expect(repository.requestDeclined, isTrue);
+    expect(find.text('Hi, can we talk?'), findsNothing);
+  });
+
+  testWidgets('messaging privacy selection persists through the repository', (tester) async {
+    final repository = _InboxRepository();
+    Get.put(
+      MessagingController(repository: repository, installation: _Installation()),
+    );
+    await tester.pumpWidget(const GetMaterialApp(home: MessagingPrivacyScreen()));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('messaging-privacy-setting')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('People I follow').last);
+    await tester.pumpAndSettle();
+    expect(repository.privacy, 'PeopleIFollow');
   });
 }

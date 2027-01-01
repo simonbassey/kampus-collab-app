@@ -310,6 +310,156 @@ void main() {
     });
   });
 
+  test('conversation creation distinguishes a message request from a chat', () async {
+    late Map<String, dynamic> payload;
+    final service = MessagingApiService(
+      apiService: ApiService(
+        client: MockClient((request) async {
+          payload = jsonDecode(request.body) as Map<String, dynamic>;
+          return http.Response(
+            jsonEncode({
+              'success': true,
+              'data': {
+                'isRequest': true,
+                'messageRequest': {
+                  'id': 71,
+                  'senderId': 'sender',
+                  'recipientId': 'recipient',
+                  'status': 'Pending',
+                  'initialMessage': 'Hello there',
+                  'requestedAt': '2027-01-01T10:00:00Z',
+                  'resolvedAt': null,
+                },
+              },
+            }),
+            201,
+          );
+        }),
+      ),
+    );
+
+    final result = await service.initiateConversation(
+      participantIds: ['recipient'],
+      initialMessage: 'Hello there',
+      initialMessageClientId: 'request-id',
+    );
+    expect(result.isRequest, isTrue);
+    expect(result.messageRequest?.id, 71);
+    expect(payload['initialMessage'], 'Hello there');
+    expect(payload['initialMessageClientId'], 'request-id');
+  });
+
+  test('conversation creation parses a direct chat outcome', () async {
+    final service = MessagingApiService(
+      apiService: ApiService(
+        client: MockClient((_) async => http.Response(
+          jsonEncode({
+            'success': true,
+            'data': {
+              'isRequest': false,
+              'chat': {'id': 93, 'name': 'Direct chat', 'participantIds': ['peer']},
+            },
+          }),
+          201,
+        )),
+      ),
+    );
+    final result = await service.initiateConversation(
+      participantIds: ['peer'],
+      initialMessage: 'Hello',
+      initialMessageClientId: 'client-id',
+    );
+    expect(result.isRequest, isFalse);
+    expect(result.chatId, 93);
+  });
+
+  test('requests, privacy, and block endpoints match backend routes', () async {
+    final requests = <http.Request>[];
+    final service = MessagingApiService(
+      apiService: ApiService(
+        client: MockClient((request) async {
+          requests.add(request);
+          if (request.url.path.endsWith('/messaging/privacy') &&
+              request.method == 'GET') {
+            return http.Response(
+              jsonEncode({'success': true, 'data': {'privacy': 'Everyone'}}),
+              200,
+            );
+          }
+          if (request.url.path.endsWith('/messaging/privacy')) {
+            expect(jsonDecode(request.body), {'privacy': 'Nobody'});
+            return http.Response(
+              jsonEncode({'success': true, 'data': {'privacy': 'Nobody'}}),
+              200,
+            );
+          }
+          if (request.method == 'DELETE') return http.Response('', 204);
+          if (request.url.path.endsWith('/message-requests/8/accept')) {
+            return http.Response(
+              jsonEncode({
+                'success': true,
+                'data': {
+                  'id': 8,
+                  'senderId': 'sender',
+                  'recipientId': 'recipient',
+                  'status': 'Accepted',
+                  'initialMessage': 'Hi',
+                  'requestedAt': '2027-01-01T10:00:00Z',
+                  'resolvedAt': '2027-01-01T10:01:00Z',
+                },
+              }),
+              200,
+            );
+          }
+          if (request.method == 'GET') {
+            return http.Response(
+              jsonEncode({
+                'success': true,
+                'data': {
+                  'items': [
+                    {
+                      'id': 8,
+                      'senderId': 'sender',
+                      'recipientId': 'recipient',
+                      'status': 'Pending',
+                      'initialMessage': 'Hi',
+                      'requestedAt': '2027-01-01T10:00:00Z',
+                      'resolvedAt': null,
+                    },
+                  ],
+                  'page': 0,
+                  'pageSize': 20,
+                  'totalCount': 1,
+                  'hasMore': false,
+                },
+              }),
+              200,
+            );
+          }
+          return http.Response(
+            jsonEncode({'success': true, 'data': {'message': 'ok'}}),
+            200,
+          );
+        }),
+      ),
+    );
+
+    expect((await service.incomingRequests()).items.single.id, 8);
+    expect((await service.messagingPrivacy()).privacy, 'Everyone');
+    expect((await service.updateMessagingPrivacy('Nobody')).privacy, 'Nobody');
+    await service.blockUser('blocked-user');
+    await service.unblockUser('blocked-user');
+    await service.resolveRequest(8, 'accept');
+    expect(requests.map((request) => request.url.path), [
+      '/api/message-requests/incoming',
+      '/api/messaging/privacy',
+      '/api/messaging/privacy',
+      '/api/messaging/blocks',
+      '/api/messaging/blocks/blocked-user',
+      '/api/message-requests/8/accept',
+    ]);
+  });
+
   test(
     'device registration and delivery acknowledgement use exact contracts',
     () async {

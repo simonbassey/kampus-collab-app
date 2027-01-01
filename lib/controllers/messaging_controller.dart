@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'package:get/get.dart';
 import '../models/messaging_models.dart';
+import '../models/people_models.dart';
 import '../repositories/messaging_repository.dart';
 import '../services/messaging_realtime_service.dart';
 import '../services/messaging_installation_service.dart';
@@ -27,6 +28,13 @@ class MessagingController extends GetxController {
   final isSending = false.obs;
   final error = ''.obs;
   final conversationsError = ''.obs;
+  final incomingRequests = <MessageRequest>[].obs;
+  final outgoingRequests = <MessageRequest>[].obs;
+  final pendingRequests = <MessageRequest>[].obs;
+  final isLoadingRequests = false.obs;
+  final requestsError = ''.obs;
+  final isResolvingRequest = <int>{}.obs;
+  final blockedUserIds = <String>{}.obs;
   final hasOlder = false.obs;
   final readState = const ChatReadState().obs;
   final conversations = <ConversationListItem>[].obs;
@@ -139,6 +147,114 @@ class MessagingController extends GetxController {
     } finally {
       isStartingConversation.value = false;
     }
+  }
+
+  Future<ConversationStart> initiateDirectConversation(
+    String participantId, {
+    required String initialMessage,
+  }) async {
+    final otherUserId = participantId.trim();
+    if (otherUserId.isEmpty) throw ArgumentError.value(participantId);
+    if (isStartingConversation.value) {
+      throw StateError('Another conversation is already being opened.');
+    }
+    isStartingConversation.value = true;
+    conversationsError.value = '';
+    try {
+      currentUserId.value ??= await _installation.currentUserId();
+      final selfId = currentUserId.value;
+      if (selfId == null || selfId.isEmpty) {
+        throw StateError('The authenticated user ID is unavailable.');
+      }
+      if (selfId == otherUserId) throw ArgumentError('Cannot message yourself.');
+      final existing = await _findDirectConversation(otherUserId, selfId);
+      if (existing != null) {
+        return ConversationStart(isRequest: false, chatId: existing.id);
+      }
+      if (initialMessage.trim().isEmpty) {
+        throw ArgumentError.value(
+          initialMessage,
+          'initialMessage',
+          'Write a first message to start this conversation or request.',
+        );
+      }
+      return await _repository.initiateConversation(
+        participantIds: [otherUserId],
+        initialMessage: initialMessage.trim(),
+        initialMessageClientId: _repository.newClientMessageId(),
+      );
+    } catch (exception) {
+      conversationsError.value = exception.toString();
+      rethrow;
+    } finally {
+      isStartingConversation.value = false;
+    }
+  }
+
+  Future<void> loadMessageRequests() async {
+    if (isLoadingRequests.value) return;
+    isLoadingRequests.value = true;
+    requestsError.value = '';
+    try {
+      currentUserId.value ??= await _installation.currentUserId();
+      final pending = <MessageRequest>[];
+      var pageNumber = 0;
+      var hasMore = true;
+      while (hasMore) {
+        final page = await _repository.pendingRequests(page: pageNumber);
+        pending.addAll(
+          page.items.where(
+            (request) => request.status == MessageRequestStatus.pending,
+          ),
+        );
+        hasMore = page.hasMore;
+        pageNumber++;
+      }
+      pendingRequests.assignAll(pending);
+      incomingRequests.assignAll(
+        pending.where((request) => request.recipientId == currentUserId.value),
+      );
+      outgoingRequests.assignAll(
+        pending.where((request) => request.senderId == currentUserId.value),
+      );
+    } catch (exception) {
+      requestsError.value = exception.toString();
+    } finally {
+      isLoadingRequests.value = false;
+    }
+  }
+
+  Future<MessageRequest> resolveMessageRequest(int id, String action) async {
+    if (!isResolvingRequest.add(id)) {
+      throw StateError('This message request is already being updated.');
+    }
+    isResolvingRequest.refresh();
+    try {
+      final result = await _repository.resolveRequest(id, action);
+      await loadMessageRequests();
+      return result;
+    } finally {
+      isResolvingRequest.remove(id);
+      isResolvingRequest.refresh();
+    }
+  }
+
+  Future<MessagingPrivacySettings> getMessagingPrivacy() =>
+      _repository.messagingPrivacy();
+
+  Future<MessagingPrivacySettings> setMessagingPrivacy(String value) =>
+      _repository.updateMessagingPrivacy(value);
+
+  Future<void> blockUser(String userId) async {
+    await _repository.blockUser(userId);
+    blockedUserIds.add(userId);
+    blockedUserIds.refresh();
+  }
+
+  Future<void> unblockUser(String userId) async {
+    await _repository.unblockUser(userId);
+    blockedUserIds.remove(userId);
+    blockedUserIds.refresh();
   }
 
   Future<ConversationListItem?> _findDirectConversation(

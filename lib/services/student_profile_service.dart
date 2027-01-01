@@ -5,6 +5,7 @@ import '../models/student_profile_model.dart';
 import '../models/person_recommendation_model.dart';
 import 'authenticated_http_client.dart';
 import 'auth_token_store.dart';
+import 'followed_users_api_service.dart';
 
 class StudentProfileService {
   final String baseUrl = ApiConstants.baseUrl;
@@ -58,27 +59,11 @@ class StudentProfileService {
   }
 
   Future<bool> followUser(String userId) async {
-    final url = ApiConstants.followUser.replaceFirst(
-      '{userId}',
-      Uri.encodeComponent(userId),
-    );
-    final response = await AuthenticatedHttpClient.instance.post(
-      Uri.parse(url),
-      headers: await _authHeaders(),
-    );
-    return _isSuccessfulFollowResponse(response);
+    return FollowedUsersApiService().setFollowing(userId, true);
   }
 
   Future<bool> unfollowUser(String userId) async {
-    final url = ApiConstants.unfollowUser.replaceFirst(
-      '{userId}',
-      Uri.encodeComponent(userId),
-    );
-    final response = await AuthenticatedHttpClient.instance.delete(
-      Uri.parse(url),
-      headers: await _authHeaders(),
-    );
-    return _isSuccessfulFollowResponse(response);
+    return FollowedUsersApiService().setFollowing(userId, false);
   }
 
   Future<Map<String, String>> _authHeaders() async {
@@ -87,22 +72,6 @@ class StudentProfileService {
       throw Exception('Authentication token not found');
     }
     return {'Accept': 'application/json', 'Authorization': 'Bearer $token'};
-  }
-
-  bool _isSuccessfulFollowResponse(http.Response response) {
-    if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw Exception(_responseError(response));
-    }
-    if (response.body.isEmpty) return true;
-    try {
-      final body = jsonDecode(response.body);
-      if (body is Map<String, dynamic> && body['success'] == false) {
-        throw Exception(body['message'] ?? 'Follow request failed');
-      }
-    } on FormatException {
-      // Some successful endpoints return plain text or an empty body.
-    }
-    return true;
   }
 
   Future<void> setUsername(String username) async {

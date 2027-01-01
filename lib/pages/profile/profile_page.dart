@@ -503,21 +503,31 @@ class _ProfilePageState extends State<ProfilePage>
       return Row(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          _buildFollowColumn('Following', followingCount),
+          _buildFollowColumn('Following', followingCount, 'following'),
           Container(
             height: 24,
             width: 1,
             color: Colors.grey[300],
             margin: const EdgeInsets.symmetric(horizontal: 32),
           ),
-          _buildFollowColumn('Followers', followerCount),
+          _buildFollowColumn('Followers', followerCount, 'followers'),
         ],
       );
     });
   }
 
-  Widget _buildFollowColumn(String label, String count) {
-    return Column(
+  Widget _buildFollowColumn(String label, String count, String kind) {
+    return InkWell(
+      key: Key('profile-$kind-list'),
+      onTap: () => Get.toNamed(
+        '/people/list',
+        arguments: {
+          'kind': kind,
+          'userId': _profileController.studentProfile.value?.userId,
+          'title': label,
+        },
+      ),
+      child: Column(
       children: [
         Text(
           count,
@@ -525,6 +535,7 @@ class _ProfilePageState extends State<ProfilePage>
         ),
         Text(label, style: TextStyle(fontSize: 14, color: Colors.grey[600])),
       ],
+      ),
     );
   }
 

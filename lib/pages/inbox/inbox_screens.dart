@@ -8,6 +8,9 @@ import 'package:intl/intl.dart';
 
 import '../../controllers/messaging_controller.dart';
 import '../../models/messaging_models.dart';
+import '../../models/people_models.dart';
+import '../../models/student_profile_model.dart';
+import '../../services/people_api_service.dart';
 import '../../services/followed_users_api_service.dart';
 import '../../services/messaging_realtime_service.dart';
 import '../../services/student_profile_service.dart';
@@ -37,6 +40,7 @@ class InboxChat {
   final String time;
   final int unread;
   final String? profilePhotoUrl;
+  final String? draftMessage;
 
   const InboxChat({
     this.id = 0,
@@ -49,6 +53,7 @@ class InboxChat {
     required this.time,
     this.unread = 0,
     this.profilePhotoUrl,
+    this.draftMessage,
   });
 
   /// Projects a backend conversation into the current user's direct header.
@@ -180,6 +185,17 @@ class _InboxScreenState extends State<InboxScreen> {
                             fontWeight: FontWeight.w700,
                           ),
                         ),
+                      ),
+                      IconButton(
+                        key: const Key('inbox-message-requests'),
+                        tooltip: 'Message requests',
+                        onPressed: () => Get.toNamed('/inbox/requests'),
+                        icon: const Icon(Icons.mark_email_unread_outlined),
+                      ),
+                      IconButton(
+                        tooltip: 'Messaging privacy',
+                        onPressed: () => Get.toNamed('/messaging/privacy'),
+                        icon: const Icon(Icons.shield_outlined),
                       ),
                       IconButton(
                         key: const Key('inbox-new-conversation'),
@@ -364,15 +380,19 @@ class NewConversationScreen extends StatefulWidget {
 
 class _NewConversationScreenState extends State<NewConversationScreen> {
   final _searchController = TextEditingController();
+  final _initialMessageController = TextEditingController();
   late final MessagingController _messaging;
   late final FollowedUsersApiService _followingService;
-  late final StudentProfileService _studentProfiles;
+  late final PeopleApiService _peopleApi;
   List<_FollowedUserOption> _users = const [];
+  List<_FollowedUserOption> _searchResults = const [];
   String _search = '';
   String? _error;
   String? _selectedUserId;
   int _usersWithoutProfileNames = 0;
   bool _isLoading = true;
+  bool _isSearchingPeople = false;
+  int _searchGeneration = 0;
 
   @override
   void initState() {
@@ -387,16 +407,16 @@ class _NewConversationScreenState extends State<NewConversationScreen> {
         Get.isRegistered<FollowedUsersApiService>()
             ? Get.find<FollowedUsersApiService>()
             : FollowedUsersApiService();
-    _studentProfiles =
-        Get.isRegistered<StudentProfileService>()
-            ? Get.find<StudentProfileService>()
-            : StudentProfileService();
+    _peopleApi = Get.isRegistered<PeopleApiService>()
+        ? Get.find<PeopleApiService>()
+        : PeopleApiService();
     _loadFollowedUsers();
   }
 
   @override
   void dispose() {
     _searchController.dispose();
+    _initialMessageController.dispose();
     super.dispose();
   }
 
@@ -407,42 +427,23 @@ class _NewConversationScreenState extends State<NewConversationScreen> {
     });
     try {
       final following = await _followingService.getCurrentUserFollowing();
-      var usersWithoutNames = 0;
-      final users = await Future.wait(
-        following.map((person) async {
-          try {
-            final profile = await _studentProfiles.getUserProfileById(
-              person.userId,
-            );
-            final fullName = profile.fullName?.trim() ?? '';
-            final username = profile.username?.trim() ?? '';
-            final displayName =
-                fullName.isNotEmpty
-                    ? fullName
-                    : username.isNotEmpty
-                    ? username
-                    : person.userId;
-            if (displayName == person.userId) usersWithoutNames++;
-            return _FollowedUserOption(
-              userId: person.userId,
-              displayName: displayName,
-              username: username,
-              profilePhotoUrl:
-                  profile.profilePhotoUrl ?? person.profilePhotoUrl,
-              usesIdAsName: displayName == person.userId,
-            );
-          } on Exception {
-            usersWithoutNames++;
-            return _FollowedUserOption(
-              userId: person.userId,
-              displayName: person.userId,
-              username: '',
-              profilePhotoUrl: person.profilePhotoUrl,
-              usesIdAsName: true,
-            );
-          }
-        }),
-      );
+      final usersWithoutNames = following.where(
+        (person) => person.displayName.trim().isEmpty && person.username.trim().isEmpty,
+      ).length;
+      final users = following.map((person) {
+        final displayName = person.displayName.trim().isNotEmpty
+            ? person.displayName.trim()
+            : person.username.trim().isNotEmpty
+            ? person.username.trim()
+            : person.userId;
+        return _FollowedUserOption(
+          userId: person.userId,
+          displayName: displayName,
+          username: person.username,
+          profilePhotoUrl: person.profilePhotoUrl,
+          usesIdAsName: displayName == person.userId,
+        );
+      }).toList();
       if (!mounted) return;
       setState(() {
         _users = users;
@@ -460,48 +461,112 @@ class _NewConversationScreenState extends State<NewConversationScreen> {
 
   List<_FollowedUserOption> get _filteredUsers {
     final query = _search.trim().toLowerCase();
-    if (query.isEmpty) return _users;
-    return _users
-        .where(
-          (user) =>
-              user.displayName.toLowerCase().contains(query) ||
-              user.username.toLowerCase().contains(query) ||
-              user.userId.toLowerCase().contains(query),
-        )
-        .toList();
+    return query.isEmpty ? _users : _searchResults;
+  }
+
+  Future<void> _searchPeople(String value) async {
+    setState(() {
+      _search = value;
+      _error = null;
+    });
+    final query = value.trim();
+    final generation = ++_searchGeneration;
+    if (query.isEmpty || query.length < 2) {
+      setState(() {
+        _searchResults = const [];
+        _isSearchingPeople = false;
+      });
+      return;
+    }
+    setState(() {
+      _isSearchingPeople = true;
+      _error = null;
+    });
+    await Future<void>.delayed(const Duration(milliseconds: 250));
+    if (!mounted || generation != _searchGeneration) return;
+    try {
+      final result = await _peopleApi.search(query);
+      if (!mounted || generation != _searchGeneration) return;
+      setState(() {
+        _searchResults = result.items
+            .map((person) => _FollowedUserOption(
+                  userId: person.userId,
+                  displayName: person.displayName.isEmpty
+                      ? person.userId
+                      : person.displayName,
+                  username: person.username,
+                  profilePhotoUrl: person.profilePhotoUrl,
+                  usesIdAsName: person.displayName.isEmpty,
+                ))
+            .toList();
+        _isSearchingPeople = false;
+        _error = null;
+      });
+    } on Exception catch (exception) {
+      if (!mounted || generation != _searchGeneration) return;
+      setState(() {
+        _error = exception.toString();
+        _isSearchingPeople = false;
+      });
+    }
   }
 
   Future<void> _selectUser(_FollowedUserOption user) async {
     if (_selectedUserId != null) return;
+    if (_messaging.outgoingRequests.any(
+      (request) =>
+          request.recipientId == user.userId &&
+          request.status == MessageRequestStatus.pending,
+    )) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('A message request is already pending.')),
+      );
+      return;
+    }
     setState(() {
       _selectedUserId = user.userId;
       _error = null;
     });
     try {
-      final conversation = await _messaging.openOrCreateDirectConversation(
+      final start = await _messaging.initiateDirectConversation(
         user.userId,
+        initialMessage: _initialMessageController.text,
       );
       if (!mounted) return;
+      if (start.isRequest) {
+        await _messaging.loadMessageRequests();
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Message request sent. Track it in Message Requests.'),
+          ),
+        );
+        _initialMessageController.clear();
+        return;
+      }
+      final chatId = start.chatId;
+      if (chatId == null || chatId <= 0) {
+        throw StateError('The backend did not return a conversation ID.');
+      }
       final currentUserId = _messaging.currentUserId.value;
       final handle =
           user.username.isEmpty
               ? ''
               : '@${user.username.replaceFirst(RegExp(r'^@'), '')}';
       final chat = InboxChat(
-        id: conversation.id,
+        id: chatId,
+        draftMessage: _initialMessageController.text.trim(),
         currentUserId: currentUserId,
-        recipientCount:
-            conversation.participants
-                .where((participant) => participant.id != currentUserId)
-                .length,
+        recipientCount: 1,
         name: user.displayName,
         profilePhotoUrl: user.profilePhotoUrl,
         handle: handle,
-        preview: conversation.latestMessage?.content ?? '',
+        preview: '',
         time: '',
-        unread: conversation.unreadCount,
+        unread: 0,
       );
       await Get.toNamed('/inbox/conversation', arguments: chat);
+      _initialMessageController.clear();
     } on Exception catch (exception) {
       if (mounted) setState(() => _error = exception.toString());
     } finally {
@@ -552,9 +617,9 @@ class _NewConversationScreenState extends State<NewConversationScreen> {
               child: TextField(
                 key: const Key('new-conversation-search'),
                 controller: _searchController,
-                onChanged: (value) => setState(() => _search = value),
+                onChanged: _searchPeople,
                 decoration: InputDecoration(
-                  hintText: 'Search followed users',
+                  hintText: 'Search name or username',
                   prefixIcon: const Icon(Icons.search, color: _muted),
                   contentPadding: const EdgeInsets.symmetric(vertical: 14),
                   border: OutlineInputBorder(
@@ -565,6 +630,19 @@ class _NewConversationScreenState extends State<NewConversationScreen> {
                     borderRadius: BorderRadius.circular(14),
                     borderSide: const BorderSide(color: Color(0xFFE0E0E0)),
                   ),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 8, 24, 4),
+              child: TextField(
+                key: const Key('new-conversation-initial-message'),
+                controller: _initialMessageController,
+                minLines: 1,
+                maxLines: 3,
+                decoration: const InputDecoration(
+                  hintText: 'Write your first message',
+                  prefixIcon: Icon(Icons.chat_bubble_outline),
                 ),
               ),
             ),
@@ -594,13 +672,31 @@ class _NewConversationScreenState extends State<NewConversationScreen> {
                           ),
                         ),
                       )
-                      : _users.isEmpty
-                      ? const Center(
-                        child: Text("You aren't following anyone yet."),
+                      : _error != null && _search.trim().isNotEmpty
+                      ? Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(_error!, textAlign: TextAlign.center),
+                              TextButton(
+                                onPressed: () => _searchPeople(_search),
+                                child: const Text('Retry search'),
+                              ),
+                            ],
+                          ),
+                        ),
                       )
+                      : _search.trim().isNotEmpty && _search.trim().length < 2
+                      ? const Center(
+                        child: Text('Enter at least two characters to search people.'),
+                      )
+                      : _isSearchingPeople
+                      ? const Center(child: CircularProgressIndicator())
                       : users.isEmpty
                       ? const Center(
-                        child: Text('No followed users match your search.'),
+                        child: Text('No people found.'),
                       )
                       : Column(
                         children: [
@@ -726,6 +822,296 @@ class _FollowedUserOption {
   final String username;
   final String? profilePhotoUrl;
   final bool usesIdAsName;
+}
+
+class MessageRequestsScreen extends StatefulWidget {
+  const MessageRequestsScreen({super.key});
+
+  @override
+  State<MessageRequestsScreen> createState() => _MessageRequestsScreenState();
+}
+
+class _MessageRequestsScreenState extends State<MessageRequestsScreen> {
+  late final MessagingController _messaging;
+  late final StudentProfileService _profiles;
+  final Map<String, StudentProfileModel> _peopleById = {};
+  int _tab = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _messaging = Get.find<MessagingController>();
+    _profiles = Get.isRegistered<StudentProfileService>()
+        ? Get.find<StudentProfileService>()
+        : StudentProfileService();
+    _loadRequests();
+  }
+
+  Future<void> _loadRequests() async {
+    await _messaging.loadMessageRequests();
+    if (!mounted) return;
+    final ids = {
+      for (final request in _messaging.pendingRequests)
+        request.senderId == _messaging.currentUserId.value
+            ? request.recipientId
+            : request.senderId,
+    }.where((id) => !_peopleById.containsKey(id)).toList();
+    final profiles = await Future.wait(ids.map((id) async {
+      try {
+        return MapEntry(id, await _profiles.getUserProfileById(id));
+      } on Exception {
+        return null;
+      }
+    }));
+    if (!mounted) return;
+    setState(() {
+      for (final entry in profiles) {
+        if (entry != null) _peopleById[entry.key] = entry.value;
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Message requests')),
+    body: DefaultTabController(
+      length: 3,
+      child: Column(
+        children: [
+          TabBar(
+            onTap: (index) => setState(() => _tab = index),
+            tabs: const [
+              Tab(text: 'Incoming'),
+              Tab(text: 'Outgoing'),
+              Tab(text: 'Pending'),
+            ],
+          ),
+        Expanded(
+          child: Obx(() {
+            if (_messaging.isLoadingRequests.value) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            if (_messaging.requestsError.value.isNotEmpty) {
+              return Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(_messaging.requestsError.value),
+                    TextButton(
+                      onPressed: _loadRequests,
+                      child: const Text('Retry'),
+                    ),
+                  ],
+                ),
+              );
+            }
+            final items = switch (_tab) {
+              0 => _messaging.incomingRequests.toList(),
+              1 => _messaging.outgoingRequests.toList(),
+              _ => _messaging.pendingRequests.toList(),
+            };
+            if (items.isEmpty) {
+              return Center(
+                child: Text(
+                  _tab == 0
+                      ? 'No incoming requests.'
+                      : _tab == 1
+                      ? 'No outgoing requests.'
+                      : 'No pending requests.',
+                ),
+              );
+            }
+            return RefreshIndicator(
+              onRefresh: _loadRequests,
+              child: ListView.separated(
+                itemCount: items.length,
+                separatorBuilder: (_, __) => const Divider(height: 1),
+                itemBuilder: (context, index) => _requestTile(items[index]),
+              ),
+            );
+          }),
+        ),
+        ],
+      ),
+    ),
+  );
+
+  Widget _requestTile(MessageRequest request) {
+    final currentId = _messaging.currentUserId.value;
+    final incoming = request.recipientId == currentId;
+    final otherId = incoming ? request.senderId : request.recipientId;
+    final profile = _peopleById[otherId];
+    final name = profile?.fullName?.trim().isNotEmpty == true
+        ? profile!.fullName!.trim()
+        : profile?.username?.trim().isNotEmpty == true
+        ? '@${profile!.username!.trim()}'
+        : otherId;
+    final resolving = _messaging.isResolvingRequest.contains(request.id);
+    return ListTile(
+      key: Key('message-request-${request.id}'),
+      leading: CircleAvatar(
+        backgroundImage: profile?.profilePhotoUrl?.isNotEmpty == true
+            ? NetworkImage(profile!.profilePhotoUrl!)
+            : null,
+        child: profile?.profilePhotoUrl?.isNotEmpty == true
+            ? null
+            : Text(_avatarInitials(name)),
+      ),
+      title: Text(incoming ? 'Request from $name' : 'Request to $name'),
+      subtitle: Text(request.initialMessage),
+      isThreeLine: true,
+      trailing: resolving
+          ? const SizedBox.square(
+              dimension: 20,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : Wrap(
+              spacing: 2,
+              children: incoming
+                  ? [
+                      IconButton(
+                        tooltip: 'Decline request',
+                        onPressed: () => _resolve(request, 'decline'),
+                        icon: const Icon(Icons.close),
+                      ),
+                      IconButton(
+                        tooltip: 'Accept request',
+                        onPressed: () => _resolve(request, 'accept'),
+                        icon: const Icon(Icons.check),
+                      ),
+                    ]
+                  : [
+                      IconButton(
+                        tooltip: 'Cancel request',
+                        onPressed: () => _resolve(request, 'cancel'),
+                        icon: const Icon(Icons.cancel_outlined),
+                      ),
+                    ],
+            ),
+      onTap: () => Get.toNamed(
+        '/profile/view',
+        arguments: {'userId': otherId, 'userName': otherId},
+      ),
+    );
+  }
+
+  Future<void> _resolve(MessageRequest request, String action) async {
+    final currentId = _messaging.currentUserId.value;
+    final otherId = request.senderId == currentId
+        ? request.recipientId
+        : request.senderId;
+    try {
+      await _messaging.resolveMessageRequest(request.id, action);
+      await _loadRequests();
+      if (action == 'accept' && mounted) {
+        await _messaging.openOrCreateDirectConversation(otherId);
+        if (!mounted) return;
+        final conversation = _messaging.conversations.firstWhereOrNull(
+          (item) => item.participants.any((person) => person.id == otherId),
+        );
+        if (conversation != null) {
+          await Get.toNamed(
+            '/inbox/conversation',
+            arguments: InboxChat.fromConversation(
+              conversation,
+              currentUserId: currentId,
+            ),
+          );
+        }
+      }
+    } on Exception catch (exception) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(exception.toString())),
+        );
+      }
+    }
+  }
+}
+
+class MessagingPrivacyScreen extends StatefulWidget {
+  const MessagingPrivacyScreen({super.key});
+
+  @override
+  State<MessagingPrivacyScreen> createState() => _MessagingPrivacyScreenState();
+}
+
+class _MessagingPrivacyScreenState extends State<MessagingPrivacyScreen> {
+  late final MessagingController _messaging;
+  String _privacy = 'Everyone';
+  bool _loading = true;
+  bool _saving = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _messaging = Get.find<MessagingController>();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final value = await _messaging.getMessagingPrivacy();
+      if (mounted) setState(() { _privacy = value.privacy; _loading = false; });
+    } on Exception catch (exception) {
+      if (mounted) setState(() { _error = exception.toString(); _loading = false; });
+    }
+  }
+
+  Future<void> _save(String value) async {
+    if (_saving || value == _privacy) return;
+    setState(() { _saving = true; _error = null; });
+    try {
+      final result = await _messaging.setMessagingPrivacy(value);
+      if (mounted) setState(() => _privacy = result.privacy);
+    } on Exception catch (exception) {
+      if (mounted) setState(() => _error = exception.toString());
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Messaging privacy')),
+    body: _loading
+        ? const Center(child: CircularProgressIndicator())
+        : ListView(
+            padding: const EdgeInsets.all(20),
+            children: [
+              const Text('Who can send you message requests?'),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                key: const Key('messaging-privacy-setting'),
+                initialValue: _privacy,
+                decoration: const InputDecoration(labelText: 'Message requests'),
+                items: const [
+                  DropdownMenuItem(value: 'Everyone', child: Text('Everyone')),
+                  DropdownMenuItem(
+                    value: 'PeopleIFollow',
+                    child: Text('People I follow'),
+                  ),
+                  DropdownMenuItem(value: 'Nobody', child: Text('Nobody')),
+                ],
+                onChanged: _saving
+                    ? null
+                    : (value) {
+                        if (value != null) _save(value);
+                      },
+              ),
+              if (_saving) const Center(child: CircularProgressIndicator()),
+              if (_error != null) ...[
+                Text(_error!, style: const TextStyle(color: Colors.red)),
+                TextButton(onPressed: _load, child: const Text('Retry')),
+              ],
+              const SizedBox(height: 20),
+              const Text(
+                'Blocking someone prevents conversation and request initiation. Manage a block from that person’s profile.',
+              ),
+            ],
+          ),
+  );
 }
 
 String _avatarInitials(String name) =>
@@ -1008,6 +1394,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
               MessagingController(realtime: MessagingRealtimeService()),
             );
     final chat = _chat;
+    _controller.text = chat.draftMessage ?? '';
     if (chat.id > 0)
       _messaging.openChat(chat.id, installationId: chat.installationId);
   }

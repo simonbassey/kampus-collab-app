@@ -1,5 +1,6 @@
 import 'dart:io';
 import '../models/messaging_models.dart';
+import '../models/people_models.dart';
 import '../services/messaging_api_service.dart';
 
 class MessagingRepository {
@@ -12,6 +13,30 @@ class MessagingRepository {
     required List<String> participantIds,
     String? title,
   }) => _api.createConversation(participantIds: participantIds, title: title);
+  Future<ConversationStart> initiateConversation({
+    required List<String> participantIds,
+    String? title,
+    String? initialMessage,
+    String? initialMessageClientId,
+  }) => _api.initiateConversation(
+    participantIds: participantIds,
+    title: title,
+    initialMessage: initialMessage,
+    initialMessageClientId: initialMessageClientId,
+  );
+  Future<MessageRequestPage> incomingRequests({int page = 0}) =>
+      _api.incomingRequests(page: page);
+  Future<MessageRequestPage> outgoingRequests({int page = 0}) =>
+      _api.outgoingRequests(page: page);
+  Future<MessageRequestPage> pendingRequests({int page = 0}) =>
+      _api.pendingRequests(page: page);
+  Future<MessageRequest> resolveRequest(int id, String action) =>
+      _api.resolveRequest(id, action);
+  Future<MessagingPrivacySettings> messagingPrivacy() => _api.messagingPrivacy();
+  Future<MessagingPrivacySettings> updateMessagingPrivacy(String value) =>
+      _api.updateMessagingPrivacy(value);
+  Future<void> blockUser(String userId) => _api.blockUser(userId);
+  Future<void> unblockUser(String userId) => _api.unblockUser(userId);
   Future<RegisteredDevice> registerDevice({
     required String installationId,
     required String token,

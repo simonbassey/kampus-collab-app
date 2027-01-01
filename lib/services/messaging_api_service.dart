@@ -6,6 +6,7 @@ import 'package:http_parser/http_parser.dart';
 import 'package:mime/mime.dart';
 import '../constants/api.dart';
 import '../models/messaging_models.dart';
+import '../models/people_models.dart';
 import 'api_service.dart';
 import 'authenticated_http_client.dart';
 
@@ -57,6 +58,25 @@ class MessagingApiService {
     String? title,
   }) async {
     if (participantIds.isEmpty) {
+      throw ArgumentError.value(participantIds, 'participantIds', 'Must not be empty');
+    }
+    final response = await _api.post(
+      ApiConstants.chats,
+      jsonEncode({
+        'participantIds': participantIds,
+        if (title != null) 'title': title,
+      }),
+    );
+    _data(response.statusCode, response.body, allowBare: true);
+  }
+
+  Future<ConversationStart> initiateConversation({
+    required List<String> participantIds,
+    String? title,
+    String? initialMessage,
+    String? initialMessageClientId,
+  }) async {
+    if (participantIds.isEmpty) {
       throw ArgumentError.value(
         participantIds,
         'participantIds',
@@ -68,14 +88,95 @@ class MessagingApiService {
       jsonEncode({
         'participantIds': participantIds,
         if (title != null) 'title': title,
+        if (initialMessage != null) 'initialMessage': initialMessage,
+        if (initialMessageClientId != null)
+          'initialMessageClientId': initialMessageClientId,
       }),
     );
-    if (!ApiConstants.isSuccessfulStatusCode(response.statusCode)) {
-      throw MessagingApiException(
-        _responseError(response),
-        statusCode: response.statusCode,
-      );
+    final data = _data(response.statusCode, response.body);
+    if (data is! Map) {
+      throw const FormatException('Invalid conversation creation response.');
     }
+    final result = Map<String, dynamic>.from(data);
+    final isRequest = result['isRequest'] == true;
+    final rawRequest = result['messageRequest'];
+    final rawChat = result['chat'];
+    final chat = rawChat is Map ? Map<String, dynamic>.from(rawChat) : result;
+    final id = (chat['id'] ?? chat['Id']) as num?;
+    return ConversationStart(
+      isRequest: isRequest,
+      chatId: id?.toInt(),
+      messageRequest: rawRequest is Map
+          ? MessageRequest.fromJson(Map<String, dynamic>.from(rawRequest))
+          : null,
+    );
+  }
+
+  Future<MessageRequestPage> _requestPage(String endpoint) async {
+    final response = await _api.get(endpoint);
+    final data = _data(response.statusCode, response.body);
+    return MessageRequestPage.fromJson(Map<String, dynamic>.from(data as Map));
+  }
+
+  Future<MessageRequestPage> incomingRequests({int page = 0}) =>
+      _requestPage(
+        '${ApiConstants.apiPrefix}/message-requests/incoming?page=$page&pageSize=100',
+      );
+  Future<MessageRequestPage> outgoingRequests({int page = 0}) =>
+      _requestPage(
+        '${ApiConstants.apiPrefix}/message-requests/outgoing?page=$page&pageSize=100',
+      );
+  Future<MessageRequestPage> pendingRequests({int page = 0}) =>
+      _requestPage(
+        '${ApiConstants.apiPrefix}/message-requests/pending?page=$page&pageSize=100',
+      );
+
+  Future<MessageRequest> resolveRequest(int id, String action) async {
+    if (!const {'accept', 'decline', 'cancel'}.contains(action)) {
+      throw ArgumentError.value(action, 'action');
+    }
+    final response = await _api.post(
+      '${ApiConstants.apiPrefix}/message-requests/$id/$action',
+      null,
+    );
+    return MessageRequest.fromJson(
+      Map<String, dynamic>.from(_data(response.statusCode, response.body) as Map),
+    );
+  }
+
+  Future<MessagingPrivacySettings> messagingPrivacy() async {
+    final response = await _api.get('${ApiConstants.apiPrefix}/messaging/privacy');
+    return MessagingPrivacySettings.fromJson(
+      Map<String, dynamic>.from(_data(response.statusCode, response.body) as Map),
+    );
+  }
+
+  Future<MessagingPrivacySettings> updateMessagingPrivacy(String privacy) async {
+    if (!const {'Everyone', 'PeopleIFollow', 'Nobody'}.contains(privacy)) {
+      throw ArgumentError.value(privacy, 'privacy');
+    }
+    final response = await _api.put(
+      '${ApiConstants.apiPrefix}/messaging/privacy',
+      jsonEncode({'privacy': privacy}),
+    );
+    return MessagingPrivacySettings.fromJson(
+      Map<String, dynamic>.from(_data(response.statusCode, response.body) as Map),
+    );
+  }
+
+  Future<void> blockUser(String userId) async {
+    final response = await _api.post(
+      '${ApiConstants.apiPrefix}/messaging/blocks',
+      jsonEncode({'userId': userId}),
+    );
+    _data(response.statusCode, response.body);
+  }
+
+  Future<void> unblockUser(String userId) async {
+    final response = await _api.delete(
+      '${ApiConstants.apiPrefix}/messaging/blocks/${Uri.encodeComponent(userId)}',
+    );
+    _data(response.statusCode, response.body);
   }
 
   Future<RegisteredDevice> registerDevice({
@@ -283,6 +384,7 @@ class MessagingApiService {
               : 'Messaging request failed (HTTP $status).';
       throw MessagingApiException(message, statusCode: status);
     }
+    if (status == 204) return null;
     if (allowBare) {
       if (decoded is Map &&
           decoded['success'] == true &&
@@ -296,21 +398,6 @@ class MessagingApiService {
         !decoded.containsKey('data'))
       throw const FormatException('Invalid messaging API response envelope');
     return decoded['data'];
-  }
-
-  String _responseError(http.Response response) {
-    if (response.body.trim().isEmpty) {
-      return 'Messaging request failed (HTTP ${response.statusCode}).';
-    }
-    try {
-      final decoded = jsonDecode(response.body);
-      if (decoded is Map && decoded['message'] is String) {
-        return decoded['message'] as String;
-      }
-    } on FormatException {
-      // Keep non-JSON server error text visible.
-    }
-    return response.body.trim();
   }
 
   String _newClientId() {

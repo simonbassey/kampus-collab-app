@@ -45,6 +45,7 @@ class ApiConstants {
   static const String followUser = '$apiPrefix/users/{userId}/follow';
   static const String peopleRecommendations =
       '$apiPrefix/people/recommendations';
+  static const String peopleSearch = '$apiPrefix/people/search';
   static const String unfollowUser = '$apiPrefix/users/{userId}/unfollow';
 
   // Post endpoints
@@ -85,7 +86,8 @@ class ApiConstants {
 
   // New Profile endpoints
   static const String getCurrentUserProfile = '$apiPrefix/profile/me';
-  static const String currentUserFollowing = '$apiPrefix/profile/me/following';
+  static const String currentUserFollowing = '$apiPrefix/following/me';
+  static const String currentUserFollowers = '$apiPrefix/followers/me';
   static const String getUserProfileById = '$apiPrefix/profile/{userId}';
   static const String createAcademicProfile = '$apiPrefix/profile/me/academic';
   static const String profiles =

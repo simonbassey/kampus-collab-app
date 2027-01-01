@@ -1,3 +1,17 @@
+import 'people_models.dart';
+
+class ConversationStart {
+  const ConversationStart({
+    required this.isRequest,
+    this.chatId,
+    this.messageRequest,
+  });
+
+  final bool isRequest;
+  final int? chatId;
+  final MessageRequest? messageRequest;
+}
+
 class ChatMessage {
   const ChatMessage({
     required this.id,
