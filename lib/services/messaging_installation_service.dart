@@ -1,9 +1,8 @@
 import 'dart:math';
-import 'dart:convert';
+
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../models/messaging_models.dart';
 import 'messaging_api_service.dart';
-import 'auth_token_store.dart';
 
 /// Persists an opaque app installation ID and binds it to the authenticated
 /// user only after the backend accepts a platform registration token.
@@ -49,19 +48,11 @@ class MessagingInstallationService {
   }
 
   Future<String?> currentUserId() async {
-    final token = await AuthTokenStore.getAccessToken();
-    if (token == null) return null;
     try {
-      final payload = token.split('.')[1];
-      final decoded =
-          jsonDecode(
-                utf8.decode(base64Url.decode(base64Url.normalize(payload))),
-              )
-              as Map<String, dynamic>;
-      return (decoded['sub'] ??
-              decoded['nameid'] ??
-              decoded['http://schemas.xmlsoap.org/ws/2005/05/identity/claims/nameidentifier'])
-          ?.toString();
+      // ConversationParticipant.id is the backend profile userId. JWT subject
+      // claims are not guaranteed to use the same ID representation, so using
+      // one as a fallback can make every direct header include the wrong peer.
+      return await _api.currentUserId();
     } catch (_) {
       return null;
     }

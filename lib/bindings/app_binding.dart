@@ -16,7 +16,10 @@ class AppBinding extends Bindings {
     Get.lazyPut<SocialAuthProviderAdapter>(() => GoogleAuthProviderAdapter());
     Get.lazyPut<StudentProfileService>(() => StudentProfileService());
     Get.lazyPut<FollowedUsersApiService>(() => FollowedUsersApiService());
-    Get.lazyPut<VaultController>(() => VaultController());
+    // Vault screens are several routes deep and remain alive underneath child
+    // routes. Keep their shared controller app-scoped so returning to a route
+    // cannot leave its State holding an instance GetX has already disposed.
+    Get.put<VaultController>(VaultController(), permanent: true);
 
     // Register AuthController first and make it immediately available
     Get.put<AuthController>(

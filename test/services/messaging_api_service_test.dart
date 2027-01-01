@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -83,6 +84,46 @@ void main() {
     },
   );
 
+  test(
+    'send creates an attachment-only message with an idempotency key',
+    () async {
+      late Map<String, dynamic> payload;
+      final result = await MessagingApiService(
+        apiService: ApiService(
+          client: MockClient((request) async {
+            payload = jsonDecode(request.body) as Map<String, dynamic>;
+            return http.Response(
+              jsonEncode({
+                'success': true,
+                'data': {
+                  'id': 19,
+                  'chatId': 11,
+                  'senderId': 'u1',
+                  'clientMessageId': payload['clientMessageId'],
+                  'content': '',
+                  'sentAt': '2026-12-31T01:00:00Z',
+                  'isDeleted': false,
+                },
+              }),
+              201,
+            );
+          }),
+        ),
+      ).send(
+        11,
+        '',
+        clientMessageId: '9a304178-7b77-4fe2-9335-32a3ae3e0f7e',
+        attachmentOnly: true,
+      );
+      expect(payload, {
+        'clientMessageId': '9a304178-7b77-4fe2-9335-32a3ae3e0f7e',
+        'content': '',
+        'isAttachmentOnly': true,
+      });
+      expect(result.id, 19);
+    },
+  );
+
   test('read state endpoint uses authenticated chat route', () async {
     final client = MockClient((request) async {
       expect(
@@ -106,6 +147,94 @@ void main() {
     ).readState(7);
     expect(state.lastReadMessageId, 3);
     expect(state.unreadCount, 2);
+  });
+
+  test('current user ID comes from the authenticated profile DTO', () async {
+    final client = MockClient((request) async {
+      expect(request.url.path, '/api/profile/me');
+      return http.Response(
+        jsonEncode({
+          'success': true,
+          'data': {'userId': 'profile-user-id'},
+        }),
+        200,
+      );
+    });
+    expect(
+      await MessagingApiService(
+        apiService: ApiService(client: client),
+      ).currentUserId(),
+      'profile-user-id',
+    );
+  });
+
+  test(
+    'attachment upload posts multipart file and parses persisted DTO',
+    () async {
+      final file = File('${Directory.systemTemp.path}/messaging-test.pdf');
+      await file.writeAsBytes([37, 80, 68, 70]);
+      try {
+        final client = MockClient((request) async {
+          expect(request.method, 'POST');
+          expect(request.url.path, '/api/chats/11/messages/18/attachments');
+          expect(
+            request.headers['content-type'],
+            startsWith('multipart/form-data;'),
+          );
+          final body = utf8.decode(request.bodyBytes);
+          expect(body, contains('name="file"'));
+          expect(body, contains('filename="notes.pdf"'));
+          return http.Response(
+            jsonEncode({
+              'id': 24,
+              'messageId': 18,
+              'fileName': 'notes.pdf',
+              'fileType': 'Document',
+              'fileSize': 4,
+              'contentType': 'application/pdf',
+            }),
+            201,
+          );
+        });
+        final result = await MessagingApiService(
+          apiService: ApiService(client: client),
+        ).uploadAttachment(11, 18, file, fileName: 'notes.pdf');
+        expect(result.id, 24);
+        expect(result.messageId, 18);
+        expect(result.contentType, 'application/pdf');
+      } finally {
+        await file.delete();
+      }
+    },
+  );
+
+  test('attachment upload failure is surfaced as a failed response', () async {
+    final file = File('${Directory.systemTemp.path}/messaging-test.pdf');
+    await file.writeAsBytes([37, 80, 68, 70]);
+    try {
+      final service = MessagingApiService(
+        apiService: ApiService(
+          client: MockClient(
+            (_) async => http.Response(
+              jsonEncode({'message': 'Storage rejected the file.'}),
+              503,
+            ),
+          ),
+        ),
+      );
+      await expectLater(
+        service.uploadAttachment(11, 18, file),
+        throwsA(
+          isA<MessagingApiException>().having(
+            (error) => error.message,
+            'message',
+            contains('Storage rejected'),
+          ),
+        ),
+      );
+    } finally {
+      await file.delete();
+    }
   });
 
   test(

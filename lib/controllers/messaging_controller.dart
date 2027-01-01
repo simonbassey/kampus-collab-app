@@ -304,18 +304,38 @@ class MessagingController extends GetxController {
   }
 
   Future<bool> send(String text) async {
+    return await sendMessage(text, clientMessageId: newClientMessageId()) !=
+        null;
+  }
+
+  String newClientMessageId() => _repository.newClientMessageId();
+
+  Future<ChatMessage?> sendMessage(
+    String text, {
+    required String clientMessageId,
+    bool attachmentOnly = false,
+  }) async {
     final chatId = _chatId;
-    if (chatId == null || text.trim().isEmpty || isSending.value) return false;
+    if (chatId == null ||
+        (text.trim().isEmpty && !attachmentOnly) ||
+        isSending.value) {
+      return null;
+    }
     isSending.value = true;
     error.value = '';
     try {
-      final message = await _repository.send(chatId, text.trim());
+      final message = await _repository.send(
+        chatId,
+        text.trim(),
+        clientMessageId: clientMessageId,
+        attachmentOnly: attachmentOnly,
+      );
       addRealtimeMessage(message);
       unawaited(_refreshOutgoingReceipts([message]));
-      return true;
+      return message;
     } catch (e) {
       error.value = e.toString();
-      return false;
+      return null;
     } finally {
       isSending.value = false;
     }

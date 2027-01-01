@@ -50,6 +50,57 @@ class InboxChat {
     this.unread = 0,
     this.profilePhotoUrl,
   });
+
+  /// Projects a backend conversation into the current user's direct header.
+  /// Participant order and the backend's display name are intentionally not
+  /// used to choose the other person's identity.
+  static InboxChat fromConversation(
+    ConversationListItem item, {
+    required String? currentUserId,
+  }) {
+    final others =
+        item.participants
+            .where((person) => person.id != currentUserId)
+            .toList();
+    final other = others.length == 1 ? others.single : null;
+    final name =
+        item.isGroupChat && item.name?.trim().isNotEmpty == true
+            ? item.name!.trim()
+            : other != null && other.displayName.isNotEmpty
+            ? other.displayName
+            : 'Conversation ${item.id}';
+    final latest = item.latestMessage;
+    return InboxChat(
+      id: item.id,
+      currentUserId: currentUserId,
+      recipientCount: others.length,
+      name: name,
+      profilePhotoUrl: other?.profilePhotoUrl,
+      handle: '',
+      preview:
+          latest == null
+              ? ''
+              : latest.isDeleted
+              ? 'Message deleted'
+              : (latest.content ?? ''),
+      time:
+          item.latestMessageAt == null
+              ? ''
+              : _formatInboxConversationTime(item.latestMessageAt!),
+      unread: item.unreadCount,
+    );
+  }
+}
+
+String _formatInboxConversationTime(DateTime value) {
+  final local = value.toLocal();
+  final now = DateTime.now();
+  if (local.year == now.year &&
+      local.month == now.month &&
+      local.day == now.day) {
+    return DateFormat.jm().format(local);
+  }
+  return DateFormat.MMMd().format(local);
 }
 
 class InboxScreen extends StatefulWidget {
@@ -97,54 +148,10 @@ class _InboxScreenState extends State<InboxScreen> {
   }
 
   InboxChat _toInboxChat(ConversationListItem item) {
-    final others =
-        item.participants
-            .where((person) => person.id != _messaging.currentUserId.value)
-            .toList();
-    final names =
-        others
-            .map((person) => person.displayName)
-            .where((name) => name.isNotEmpty)
-            .toList();
-    final name = item.isGroupChat && item.name?.trim().isNotEmpty == true
-        ? item.name!.trim()
-        : (names.isEmpty ? (item.name?.trim().isNotEmpty == true ? item.name!.trim() : 'Conversation ${item.id}') : names.join(', '));
-    final other = others.length == 1 ? others.first : null;
-    final latest = item.latestMessage;
-    final time =
-        item.latestMessageAt == null
-            ? ''
-            : _formatConversationTime(item.latestMessageAt!);
-    return InboxChat(
-      id: item.id,
+    return InboxChat.fromConversation(
+      item,
       currentUserId: _messaging.currentUserId.value,
-      recipientCount:
-          item.participants
-              .where((person) => person.id != _messaging.currentUserId.value)
-              .length,
-      name: name,
-      profilePhotoUrl: other?.profilePhotoUrl,
-      handle: '',
-      preview:
-          latest == null
-              ? ''
-              : latest.isDeleted
-              ? 'Message deleted'
-              : (latest.content ?? ''),
-      time: time,
-      unread: item.unreadCount,
     );
-  }
-
-  String _formatConversationTime(DateTime value) {
-    final local = value.toLocal();
-    final now = DateTime.now();
-    if (local.year == now.year &&
-        local.month == now.month &&
-        local.day == now.day)
-      return DateFormat.jm().format(local);
-    if (now.difference(local).inDays < 2) return 'Yesterday';
-    return DateFormat.Md().format(local);
   }
 
   @override
@@ -929,16 +936,33 @@ class _Avatar extends StatelessWidget {
         shape: BoxShape.circle,
       ),
       alignment: Alignment.center,
-      child: imageUrl?.trim().isNotEmpty == true
-          ? ClipOval(child: Image.network(imageUrl!, width: size, height: size, fit: BoxFit.cover, errorBuilder: (_, __, ___) => Text(initials, style: TextStyle(color: const Color(0xFF151515), fontSize: size * 0.28, fontWeight: FontWeight.w700))))
-          : Text(
-        initials,
-        style: TextStyle(
-          color: const Color(0xFF151515),
-          fontSize: size * 0.28,
-          fontWeight: FontWeight.w700,
-        ),
-      ),
+      child:
+          imageUrl?.trim().isNotEmpty == true
+              ? ClipOval(
+                child: Image.network(
+                  imageUrl!,
+                  width: size,
+                  height: size,
+                  fit: BoxFit.cover,
+                  errorBuilder:
+                      (_, __, ___) => Text(
+                        initials,
+                        style: TextStyle(
+                          color: const Color(0xFF151515),
+                          fontSize: size * 0.28,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                ),
+              )
+              : Text(
+                initials,
+                style: TextStyle(
+                  color: const Color(0xFF151515),
+                  fontSize: size * 0.28,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
     );
   }
 }
@@ -946,8 +970,14 @@ class _Avatar extends StatelessWidget {
 typedef ConversationFilePicker = Future<XFile?> Function();
 
 class ConversationScreen extends StatefulWidget {
-  const ConversationScreen({super.key, this.imagePicker, this.documentPicker});
+  const ConversationScreen({
+    super.key,
+    this.chat,
+    this.imagePicker,
+    this.documentPicker,
+  });
 
+  final InboxChat? chat;
   final ConversationFilePicker? imagePicker;
   final ConversationFilePicker? documentPicker;
 
@@ -961,6 +991,11 @@ class _ConversationScreenState extends State<ConversationScreen> {
   bool _showAttachments = false;
   bool _showMenu = false;
   XFile? _pendingAttachment;
+  int? _pendingAttachmentMessageId;
+  String? _pendingClientMessageId;
+  bool _isSendingComposer = false;
+  bool _isUploadingAttachment = false;
+  String? _attachmentError;
   late final MessagingController _messaging;
 
   @override
@@ -978,6 +1013,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
   }
 
   InboxChat get _chat {
+    if (widget.chat != null) return widget.chat!;
     final argument = Get.arguments;
     if (argument is InboxChat) return argument;
     return const InboxChat(
@@ -995,30 +1031,81 @@ class _ConversationScreenState extends State<ConversationScreen> {
     super.dispose();
   }
 
-  void _send() {
+  Future<void> _send() async {
     final text = _controller.text.trim();
-    if (text.isEmpty || _chat.id <= 0) return;
-    _messaging.send(text).then((sent) async {
-      if (!sent || !mounted) return;
-      final attachment = _pendingAttachment;
-      ChatMessage? message;
-      for (final item in _messaging.messages.reversed) {
-        if (item.senderId == _chat.currentUserId && item.content == text && !item.isDeleted) {
-          message = item;
-          break;
-        }
+    final attachment = _pendingAttachment;
+    if (_chat.id <= 0 ||
+        _isSendingComposer ||
+        (text.isEmpty && attachment == null)) {
+      return;
+    }
+
+    if (attachment != null && _pendingAttachmentMessageId != null) {
+      await _uploadPendingAttachment(attachment);
+      return;
+    }
+
+    setState(() => _isSendingComposer = true);
+    _pendingClientMessageId ??= _messaging.newClientMessageId();
+    final message = await _messaging.sendMessage(
+      text,
+      clientMessageId: _pendingClientMessageId!,
+      attachmentOnly: text.isEmpty && attachment != null,
+    );
+    if (!mounted) return;
+    if (message == null) {
+      setState(() => _isSendingComposer = false);
+      return;
+    }
+
+    _pendingClientMessageId = null;
+    if (attachment == null) {
+      setState(() {
+        _controller.clear();
+        _showAttachments = false;
+        _isSendingComposer = false;
+      });
+      return;
+    }
+    _pendingAttachmentMessageId = message.id;
+    await _uploadPendingAttachment(attachment);
+  }
+
+  Future<void> _uploadPendingAttachment(XFile attachment) async {
+    final messageId = _pendingAttachmentMessageId;
+    if (messageId == null || _isUploadingAttachment) return;
+    setState(() {
+      _isSendingComposer = true;
+      _isUploadingAttachment = true;
+      _attachmentError = null;
+    });
+    final uploaded = await _messaging.upload(
+      messageId,
+      File(attachment.path),
+      fileName: attachment.name,
+      contentType: attachment.mimeType,
+    );
+    if (!mounted) return;
+    setState(() {
+      _isSendingComposer = false;
+      _isUploadingAttachment = false;
+      if (uploaded == null) {
+        _attachmentError = _messaging.error.value;
+      } else {
+        _controller.clear();
+        _pendingAttachment = null;
+        _pendingAttachmentMessageId = null;
+        _showAttachments = false;
+        _attachmentError = null;
       }
-      if (attachment != null && message != null) {
-        final uploaded = await _messaging.upload(message.id, File(attachment.path), fileName: attachment.name);
-        if (uploaded == null && mounted) Get.snackbar('Attachment', 'Message sent, but the attachment could not be uploaded.');
-      }
-      if (mounted) setState(() { _controller.clear(); _pendingAttachment = null; _showAttachments = false; });
     });
   }
 
   @override
   Widget build(BuildContext context) {
     final chat = _chat;
+    final canSend =
+        _controller.text.trim().isNotEmpty || _pendingAttachment != null;
     return Scaffold(
       resizeToAvoidBottomInset: true,
       backgroundColor: Colors.white,
@@ -1047,7 +1134,11 @@ class _ConversationScreenState extends State<ConversationScreen> {
                           size: 34,
                         ),
                       ),
-                      _Avatar(name: chat.name, imageUrl: chat.profilePhotoUrl, size: 72),
+                      _Avatar(
+                        name: chat.name,
+                        imageUrl: chat.profilePhotoUrl,
+                        size: 72,
+                      ),
                       const SizedBox(width: 18),
                       Expanded(
                         child: Column(
@@ -1177,10 +1268,15 @@ class _ConversationScreenState extends State<ConversationScreen> {
                               ),
                               status:
                                   outgoing
-                                      ? _messaging.messageStatus(
-                                        message.id,
-                                        recipientCount: chat.recipientCount,
-                                      )
+                                      ? (message.id ==
+                                              _pendingAttachmentMessageId
+                                          ? (_attachmentError != null
+                                              ? 'Attachment failed'
+                                              : 'Uploading attachment')
+                                          : _messaging.messageStatus(
+                                            message.id,
+                                            recipientCount: chat.recipientCount,
+                                          ))
                                       : null,
                             ),
                           );
@@ -1198,10 +1294,37 @@ class _ConversationScreenState extends State<ConversationScreen> {
                       if (_pendingAttachment != null)
                         Padding(
                           padding: const EdgeInsets.only(bottom: 12),
-                          child: Stack(alignment: Alignment.topRight, children: [
-                            _attachmentPreview(_pendingAttachment!),
-                            IconButton(key: const Key('conversation-remove-attachment'), onPressed: () => setState(() => _pendingAttachment = null), icon: const Icon(Icons.close, color: Colors.white), style: IconButton.styleFrom(backgroundColor: Colors.black54)),
-                          ]),
+                          child: Stack(
+                            alignment: Alignment.topRight,
+                            children: [
+                              _attachmentPreview(_pendingAttachment!),
+                              IconButton(
+                                key: const Key(
+                                  'conversation-remove-attachment',
+                                ),
+                                onPressed:
+                                    () => setState(
+                                      () => _pendingAttachment = null,
+                                    ),
+                                icon: const Icon(
+                                  Icons.close,
+                                  color: Colors.white,
+                                ),
+                                style: IconButton.styleFrom(
+                                  backgroundColor: Colors.black54,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      if (_attachmentError?.isNotEmpty == true)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Text(
+                            'Attachment failed: $_attachmentError. Tap send to retry.',
+                            key: const Key('conversation-attachment-error'),
+                            style: const TextStyle(color: Colors.red),
+                          ),
                         ),
                       if (_showAttachments) ...[
                         const SizedBox(height: 24),
@@ -1274,13 +1397,9 @@ class _ConversationScreenState extends State<ConversationScreen> {
                           ),
                           const SizedBox(width: 8),
                           InkWell(
+                            key: const Key('conversation-send'),
                             onTap:
-                                _controller.text.trim().isEmpty
-                                    ? () => setState(() {
-                                      _showAttachments = false;
-                                      _focusNode.requestFocus();
-                                    })
-                                    : _send,
+                                canSend && !_isSendingComposer ? _send : null,
                             borderRadius: BorderRadius.circular(16),
                             child: Container(
                               width: 72,
@@ -1293,13 +1412,21 @@ class _ConversationScreenState extends State<ConversationScreen> {
                                         : _blue,
                                 borderRadius: BorderRadius.circular(16),
                               ),
-                              child: Icon(
-                                _controller.text.trim().isEmpty
-                                    ? Icons.mic
-                                    : Icons.send,
-                                color: Colors.white,
-                                size: 34,
-                              ),
+                              child:
+                                  _isSendingComposer
+                                      ? const SizedBox(
+                                        width: 24,
+                                        height: 24,
+                                        child: CircularProgressIndicator(
+                                          color: Colors.white,
+                                          strokeWidth: 2,
+                                        ),
+                                      )
+                                      : Icon(
+                                        canSend ? Icons.send : Icons.mic,
+                                        color: Colors.white,
+                                        size: 34,
+                                      ),
                             ),
                           ),
                         ],
@@ -1346,16 +1473,27 @@ class _ConversationScreenState extends State<ConversationScreen> {
   }
 
   Future<void> _pickImage() async {
-    final image = await (widget.imagePicker ??
-        () => ImagePicker().pickImage(source: ImageSource.gallery))();
+    final image =
+        await (widget.imagePicker ??
+            () => ImagePicker().pickImage(source: ImageSource.gallery))();
     if (image == null) return;
-    if (mounted) setState(() { _pendingAttachment = image; _showAttachments = false; });
+    if (mounted) {
+      setState(() {
+        _pendingAttachment = image;
+        _showAttachments = false;
+      });
+    }
   }
 
   Future<void> _pickDocument() async {
     final file = await (widget.documentPicker ?? _pickDocumentFile)();
     if (file == null) return;
-    if (mounted) setState(() { _pendingAttachment = file; _showAttachments = false; });
+    if (mounted) {
+      setState(() {
+        _pendingAttachment = file;
+        _showAttachments = false;
+      });
+    }
   }
 
   Future<XFile?> _pickDocumentFile() async {
@@ -1387,11 +1525,19 @@ class _ConversationScreenState extends State<ConversationScreen> {
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: const Color(0xFFE0E7F0)),
       ),
-      child: Row(children: [
-        const Icon(Icons.description_outlined, color: _blue, size: 28),
-        const SizedBox(width: 10),
-        Expanded(child: Text(file.name, maxLines: 2, overflow: TextOverflow.ellipsis)),
-      ]),
+      child: Row(
+        children: [
+          const Icon(Icons.description_outlined, color: _blue, size: 28),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              file.name,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

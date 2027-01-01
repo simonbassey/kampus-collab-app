@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:math';
 import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart';
+import 'package:mime/mime.dart';
 import '../constants/api.dart';
 import '../models/messaging_models.dart';
 import 'api_service.dart';
@@ -18,8 +19,11 @@ class MessagingApiException implements Exception {
 
 class MessagingApiService {
   MessagingApiService({ApiService? apiService, http.Client? client})
-    : _api = apiService ?? ApiService(),
-      _client = client ?? AuthenticatedHttpClient.instance;
+    : _client =
+          client ?? apiService?.client ?? AuthenticatedHttpClient.instance,
+      _api =
+          apiService ??
+          ApiService(client: client ?? AuthenticatedHttpClient.instance);
   final ApiService _api;
   final http.Client _client;
 
@@ -36,6 +40,16 @@ class MessagingApiService {
         _data(response.statusCode, response.body) as Map,
       ),
     );
+  }
+
+  /// The profile endpoint returns the same userId used by conversation
+  /// participants. JWT `sub` is not assumed to use that representation.
+  Future<String?> currentUserId() async {
+    final response = await _api.get(ApiConstants.getCurrentUserProfile);
+    final profile = _data(response.statusCode, response.body);
+    if (profile is! Map || profile['userId'] == null) return null;
+    final id = profile['userId'].toString().trim();
+    return id.isEmpty ? null : id;
   }
 
   Future<void> createConversation({
@@ -111,12 +125,14 @@ class MessagingApiService {
     int chatId,
     String content, {
     String? clientMessageId,
+    bool attachmentOnly = false,
   }) async {
     final response = await _api.post(
       _chatUri(chatId, '/messages').toString(),
       jsonEncode({
         'clientMessageId': clientMessageId ?? _newClientId(),
         'content': content,
+        if (attachmentOnly) 'isAttachmentOnly': true,
       }),
     );
     return ChatMessage.fromJson(
@@ -190,14 +206,29 @@ class MessagingApiService {
     String? contentType,
   }) async {
     final uri = _chatUri(chatId, '/messages/$messageId/attachments');
+    final providedContentType = contentType?.trim();
+    final resolvedContentType =
+        (providedContentType == null || providedContentType.isEmpty
+                ? lookupMimeType(file.path)
+                : providedContentType)
+            ?.toLowerCase();
+    if (resolvedContentType == null ||
+        !const {
+          'image/jpeg',
+          'image/png',
+          'image/webp',
+          'application/pdf',
+          'video/mp4',
+        }.contains(resolvedContentType)) {
+      throw ArgumentError('This attachment type is not supported.');
+    }
     final request = http.MultipartRequest('POST', uri)
       ..files.add(
         await http.MultipartFile.fromPath(
           'file',
           file.path,
           filename: fileName,
-          contentType:
-              contentType == null ? null : MediaType.parse(contentType),
+          contentType: MediaType.parse(resolvedContentType),
         ),
       );
     final response = await _client.send(request);
@@ -252,7 +283,14 @@ class MessagingApiService {
               : 'Messaging request failed (HTTP $status).';
       throw MessagingApiException(message, statusCode: status);
     }
-    if (allowBare) return decoded;
+    if (allowBare) {
+      if (decoded is Map &&
+          decoded['success'] == true &&
+          decoded.containsKey('data')) {
+        return decoded['data'];
+      }
+      return decoded;
+    }
     if (decoded is! Map ||
         decoded['success'] != true ||
         !decoded.containsKey('data'))
@@ -284,4 +322,6 @@ class MessagingApiService {
         bytes.map((byte) => byte.toRadixString(16).padLeft(2, '0')).join();
     return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
   }
+
+  String newClientMessageId() => _newClientId();
 }

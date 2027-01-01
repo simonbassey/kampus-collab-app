@@ -1,3 +1,6 @@
+import 'dart:io';
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
@@ -13,6 +16,59 @@ import 'package:inkstryq/services/student_profile_service.dart';
 import 'package:inkstryq/pages/inbox/inbox_screens.dart';
 
 class _InboxRepository extends MessagingRepository {
+  final sentMessages = <({String content, String? clientMessageId, bool attachmentOnly})>[];
+  final uploads = <int>[];
+  bool failNextUpload = false;
+
+  @override
+  String newClientMessageId() => 'stable-client-message-id';
+
+  @override
+  Future<ChatMessage> send(
+    int chatId,
+    String content, {
+    String? clientMessageId,
+    bool attachmentOnly = false,
+  }) async {
+    sentMessages.add((
+      content: content,
+      clientMessageId: clientMessageId,
+      attachmentOnly: attachmentOnly,
+    ));
+    return ChatMessage(
+      id: 100 + sentMessages.length,
+      chatId: chatId,
+      senderId: 'me',
+      clientMessageId: clientMessageId,
+      content: content,
+      sentAt: DateTime.utc(2026, 12, 31),
+      isDeleted: false,
+    );
+  }
+
+  @override
+  Future<MessageAttachment> uploadAttachment(
+    int chatId,
+    int messageId,
+    File file, {
+    String? fileName,
+    String? contentType,
+  }) async {
+    uploads.add(messageId);
+    if (failNextUpload) {
+      failNextUpload = false;
+      throw const FormatException('storage rejected attachment');
+    }
+    return MessageAttachment(
+      id: uploads.length,
+      messageId: messageId,
+      fileName: fileName ?? 'notes.pdf',
+      fileType: 'Document',
+      fileSize: await file.length(),
+      contentType: contentType ?? 'application/pdf',
+    );
+  }
+
   @override
   Future<ChatMessagePage> history(
     int chatId, {
@@ -135,6 +191,25 @@ class _FollowingProfiles extends StudentProfileService {
       );
 }
 
+Widget _conversationHarness({
+  ConversationFilePicker? imagePicker,
+  ConversationFilePicker? documentPicker,
+}) => GetMaterialApp(
+  home: ConversationScreen(
+    chat: const InboxChat(
+      id: 9,
+      currentUserId: 'me',
+      recipientCount: 1,
+      name: 'Friend',
+      handle: '@friend',
+      preview: '',
+      time: '',
+    ),
+    imagePicker: imagePicker,
+    documentPicker: documentPicker,
+  ),
+);
+
 void main() {
   setUp(() {
     Get.testMode = true;
@@ -142,6 +217,82 @@ void main() {
 
   tearDown(() {
     Get.reset();
+  });
+
+  test(
+    'direct conversation header resolves the peer from either perspective',
+    () {
+      const me = ConversationParticipant(
+        id: 'user-a',
+        firstName: 'Alice',
+        lastName: 'One',
+        profilePhotoUrl: 'https://images.test/alice.png',
+      );
+      const friend = ConversationParticipant(
+        id: 'user-b',
+        firstName: 'Bob',
+        lastName: 'Two',
+        profilePhotoUrl: 'https://images.test/bob.png',
+      );
+      final conversation = ConversationListItem(
+        id: 90,
+        name: 'misleading backend name',
+        isGroupChat: false,
+        participants: const [friend, me], // backend order is not meaningful
+        unreadCount: 0,
+      );
+
+      final aliceHeader = InboxChat.fromConversation(
+        conversation,
+        currentUserId: 'user-a',
+      );
+      final bobHeader = InboxChat.fromConversation(
+        conversation,
+        currentUserId: 'user-b',
+      );
+
+      expect(aliceHeader.name, 'Bob Two');
+      expect(aliceHeader.profilePhotoUrl, friend.profilePhotoUrl);
+      expect(bobHeader.name, 'Alice One');
+      expect(bobHeader.profilePhotoUrl, me.profilePhotoUrl);
+    },
+  );
+
+  test('group conversation keeps backend group name', () {
+    final group = InboxChat.fromConversation(
+      const ConversationListItem(
+        id: 91,
+        name: 'Project team',
+        isGroupChat: true,
+        participants: [
+          ConversationParticipant(id: 'me', firstName: 'Self'),
+          ConversationParticipant(id: 'p1', firstName: 'One'),
+          ConversationParticipant(id: 'p2', firstName: 'Two'),
+        ],
+        unreadCount: 0,
+      ),
+      currentUserId: 'me',
+    );
+    expect(group.name, 'Project team');
+    expect(group.recipientCount, 2);
+  });
+
+  test('direct header never guesses a peer when authenticated ID is missing', () {
+    final header = InboxChat.fromConversation(
+      const ConversationListItem(
+        id: 92,
+        name: 'misleading direct display name',
+        isGroupChat: false,
+        participants: [
+          ConversationParticipant(id: 'user-a', firstName: 'Alice'),
+          ConversationParticipant(id: 'user-b', firstName: 'Bob'),
+        ],
+        unreadCount: 0,
+      ),
+      currentUserId: null,
+    );
+    expect(header.name, 'Conversation 92');
+    expect(header.profilePhotoUrl, isNull);
   });
 
   testWidgets(
@@ -252,20 +403,152 @@ void main() {
     },
   );
 
-  testWidgets('document picker places a removable document card in the composer', (tester) async {
-    await tester.pumpWidget(GetMaterialApp(home: ConversationScreen(
-      documentPicker: () async => XFile('C:/tmp/notes.pdf', name: 'notes.pdf'),
-    )));
+  testWidgets(
+    'document picker places a removable document card in the composer',
+    (tester) async {
+      await tester.pumpWidget(
+        GetMaterialApp(
+          home: ConversationScreen(
+            documentPicker:
+                () async => XFile('C:/tmp/notes.pdf', name: 'notes.pdf'),
+          ),
+        ),
+      );
+      await tester.tap(find.byKey(const Key('conversation-add')));
+      await tester.pump();
+      await tester.tap(find.byIcon(Icons.description_outlined));
+      await tester.pump();
+      expect(
+        find.byKey(const Key('conversation-attachment-preview')),
+        findsOneWidget,
+      );
+      expect(find.byIcon(Icons.description_outlined), findsOneWidget);
+      expect(find.byType(Image), findsNothing);
+      await tester.tap(find.byKey(const Key('conversation-remove-attachment')));
+      await tester.pump();
+      expect(
+        find.byKey(const Key('conversation-attachment-preview')),
+        findsNothing,
+      );
+    },
+  );
+
+  testWidgets('text-only conversation messages remain supported', (tester) async {
+    final repository = _InboxRepository();
+    Get.put(
+      MessagingController(repository: repository, installation: _Installation()),
+    );
+    await tester.pumpWidget(_conversationHarness());
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('conversation-message')), 'hello');
+    await tester.pump();
+    expect(
+      tester.widget<InkWell>(find.byKey(const Key('conversation-send'))).onTap,
+      isNotNull,
+    );
+    await tester.tap(find.byKey(const Key('conversation-send')));
+    await tester.pumpAndSettle();
+    expect(repository.sentMessages, hasLength(1));
+    expect(repository.sentMessages.single.content, 'hello');
+    expect(repository.uploads, isEmpty);
+  });
+
+  test('image-only message sends and uploads the persisted message', () async {
+    final file = File('${Directory.systemTemp.path}/chat-image.png');
+    await file.writeAsBytes(
+      base64Decode(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADUlEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC',
+      ),
+    );
+    final repository = _InboxRepository();
+    final controller = MessagingController(
+      repository: repository,
+      installation: _Installation(),
+    );
+    await controller.openChat(9);
+    final message = await controller.sendMessage(
+      '',
+      clientMessageId: 'image-only-client-id',
+      attachmentOnly: true,
+    );
+    expect(message?.id, 101);
+    expect(repository.sentMessages.single.attachmentOnly, isTrue);
+    expect(repository.sentMessages.single.content, isEmpty);
+    final attachment = await controller.upload(
+      message!.id,
+      file,
+      fileName: 'chat-image.png',
+      contentType: 'image/png',
+    );
+    expect(attachment?.messageId, 101);
+    expect(repository.uploads, [101]);
+    await file.delete();
+  });
+
+  testWidgets('document-only and text with attachment upload successfully', (tester) async {
+    final file = File('${Directory.systemTemp.path}/chat-document.pdf');
+    await file.writeAsBytes([1, 2, 3]);
+    addTearDown(() => file.delete());
+    final repository = _InboxRepository();
+    Get.put(
+      MessagingController(repository: repository, installation: _Installation()),
+    );
+    await tester.pumpWidget(
+      _conversationHarness(documentPicker: () async => XFile(file.path, name: 'chat-document.pdf')),
+    );
+    await tester.pump();
     await tester.tap(find.byKey(const Key('conversation-add')));
     await tester.pump();
     await tester.tap(find.byIcon(Icons.description_outlined));
     await tester.pump();
-    expect(find.byKey(const Key('conversation-attachment-preview')), findsOneWidget);
-    expect(find.byIcon(Icons.description_outlined), findsOneWidget);
-    expect(find.byType(Image), findsNothing);
-    await tester.tap(find.byKey(const Key('conversation-remove-attachment')));
+    await tester.tap(find.byKey(const Key('conversation-send')));
     await tester.pump();
-    expect(find.byKey(const Key('conversation-attachment-preview')), findsNothing);
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(repository.sentMessages.single.attachmentOnly, isTrue);
+    expect(repository.uploads, [101]);
+
+    await tester.tap(find.byKey(const Key('conversation-add')));
+    await tester.pump();
+    await tester.tap(find.byIcon(Icons.description_outlined));
+    await tester.pump();
+    await tester.enterText(find.byKey(const Key('conversation-message')), 'with file');
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('conversation-send')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(repository.sentMessages, hasLength(2));
+    expect(repository.sentMessages.last.content, 'with file');
+    expect(repository.sentMessages.last.attachmentOnly, isFalse);
+    expect(repository.uploads, [101, 102]);
+  });
+
+  testWidgets('failed attachment retry does not create a duplicate message', (tester) async {
+    final file = File('${Directory.systemTemp.path}/chat-retry.pdf');
+    await file.writeAsBytes([1, 2, 3]);
+    addTearDown(() => file.delete());
+    final repository = _InboxRepository()..failNextUpload = true;
+    Get.put(
+      MessagingController(repository: repository, installation: _Installation()),
+    );
+    await tester.pumpWidget(
+      _conversationHarness(documentPicker: () async => XFile(file.path, name: 'chat-retry.pdf')),
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('conversation-add')));
+    await tester.pump();
+    await tester.tap(find.byIcon(Icons.description_outlined));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('conversation-send')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.byKey(const Key('conversation-attachment-error')), findsOneWidget);
+    expect(repository.sentMessages, hasLength(1));
+    await tester.tap(find.byKey(const Key('conversation-send')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(repository.sentMessages, hasLength(1));
+    expect(repository.uploads, [101, 101]);
+    expect(find.byKey(const Key('conversation-attachment-error')), findsNothing);
   });
 
   testWidgets('conversation bubble renders backend delivery status', (

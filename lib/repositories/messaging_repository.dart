@@ -27,8 +27,18 @@ class MessagingRepository {
     String? after,
     int pageSize = 50,
   }) => _api.history(chatId, before: before, after: after, pageSize: pageSize);
-  Future<ChatMessage> send(int chatId, String content) =>
-      _api.send(chatId, content);
+  Future<ChatMessage> send(
+    int chatId,
+    String content, {
+    String? clientMessageId,
+    bool attachmentOnly = false,
+  }) => _api.send(
+    chatId,
+    content,
+    clientMessageId: clientMessageId,
+    attachmentOnly: attachmentOnly,
+  );
+  String newClientMessageId() => _api.newClientMessageId();
   Future<ChatReadState> readState(int chatId) => _api.readState(chatId);
   Future<ChatReadState> markRead(int chatId, int messageId) =>
       _api.markRead(chatId, messageId);

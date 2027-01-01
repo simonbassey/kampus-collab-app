@@ -96,7 +96,12 @@ class _Repository extends MessagingRepository {
     ),
   ];
   @override
-  Future<ChatMessage> send(int chatId, String content) async {
+  Future<ChatMessage> send(
+    int chatId,
+    String content, {
+    String? clientMessageId,
+    bool attachmentOnly = false,
+  }) async {
     sent.add(content);
     return ChatMessage(
       id: 3,

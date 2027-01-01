@@ -198,4 +198,45 @@ void main() {
     expect(controller.resources.single.id, 2);
     expect(controller.isLoading.value, isFalse);
   });
+
+  test(
+    'year choices survive repeated year and course filter changes',
+    () async {
+      final requests = <http.Request>[];
+      final controller = VaultController(
+        repository: VaultRepository(
+          apiService: VaultApiService(
+            apiService: ApiService(
+              client: MockClient((request) async {
+                requests.add(request);
+                final year = request.url.queryParameters['examYear'];
+                final code = request.url.queryParameters['courseCode'];
+                final items =
+                    year == null
+                        ? [_paper(code == 'CSC1201' ? 4 : 2, 2020)]
+                        : [_paper(3, int.parse(year))];
+                return _page(items, 0, items.length);
+              }),
+            ),
+          ),
+        ),
+      );
+
+      await controller.loadResources(courseCode: 'CSC1101');
+      expect(controller.availableExamYears, [2020]);
+      await controller.loadResources(courseCode: 'CSC1101', examYear: 2010);
+      expect(controller.availableExamYears, [2020]);
+      await controller.loadResources(courseCode: 'CSC1101', examYear: 2020);
+      expect(controller.availableExamYears, [2020]);
+      await controller.loadResources(courseCode: 'CSC1201');
+      expect(controller.availableExamYears, [2020]);
+      expect(requests.map((r) => r.url.queryParameters['courseCode']), [
+        'CSC1101',
+        'CSC1101',
+        'CSC1101',
+        'CSC1201',
+      ]);
+      expect(controller.isLoading.value, isFalse);
+    },
+  );
 }

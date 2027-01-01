@@ -36,6 +36,7 @@ class VaultController extends GetxController {
     String? tag,
   }) async {
     final generation = ++_requestGeneration;
+    final courseChanged = courseCode != _courseCode;
     _search = search;
     _category = category;
     _courseCode = courseCode;
@@ -50,7 +51,11 @@ class VaultController extends GetxController {
     resources.clear();
     totalCount.value = 0;
     error.value = '';
-    if (examYear == null) availableExamYears.clear();
+    // Keep the unfiltered year choices while a year filter is active. The
+    // past questions header still needs those options for the next selection.
+    if (examYear == null && courseChanged) {
+      availableExamYears.clear();
+    }
     try {
       final result = await _repository.listResources(
         search: _search,
