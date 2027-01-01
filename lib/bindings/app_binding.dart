@@ -21,7 +21,9 @@ class AppBinding extends Bindings {
     Get.lazyPut<StudentProfileService>(() => StudentProfileService());
     Get.lazyPut<FollowedUsersApiService>(() => FollowedUsersApiService());
     Get.lazyPut<PeopleApiService>(() => PeopleApiService());
-    Get.lazyPut<PeopleRepository>(() => PeopleRepository(apiService: Get.find()));
+    Get.lazyPut<PeopleRepository>(
+      () => PeopleRepository(apiService: Get.find<PeopleApiService>()),
+    );
     Get.put<PeopleController>(
       PeopleController(repository: Get.find<PeopleRepository>()),
       permanent: true,
