@@ -1,6 +1,7 @@
 ﻿import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import '../../controllers/student_profile_controller.dart';
+import '../../controllers/messaging_controller.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import '../../widgets/profile_photo_viewer.dart';
 import '../../models/post_model.dart';
@@ -58,6 +59,7 @@ class _ViewProfilePageState extends State<ViewProfilePage>
   int followerCount = 0;
   int followingCount = 0;
   bool _isFollowing = false;
+  bool _isBlocked = false;
   bool _isFollowLoading = false;
   String _academicLabel = '';
 
@@ -65,6 +67,9 @@ class _ViewProfilePageState extends State<ViewProfilePage>
   void initState() {
     super.initState();
     _tabController = TabController(length: 3, vsync: this);
+    if (Get.isRegistered<MessagingController>()) {
+      _isBlocked = Get.find<MessagingController>().blockedUserIds.contains(widget.userId);
+    }
 
     // If it's the current user, get data from the profile controller
     if (widget.isCurrentUser) {
@@ -167,6 +172,17 @@ class _ViewProfilePageState extends State<ViewProfilePage>
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,
+        actions: [
+          if (!widget.isCurrentUser)
+            PopupMenuButton<String>(
+              tooltip: _isBlocked ? 'Blocked user actions' : 'Messaging actions',
+              onSelected: _setBlocked,
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: 'block', child: Text('Block user')),
+                PopupMenuItem(value: 'unblock', child: Text('Unblock user')),
+              ],
+            ),
+        ],
         leading: Row(
           children: [
             const SizedBox(width: 16),
@@ -250,6 +266,27 @@ class _ViewProfilePageState extends State<ViewProfilePage>
                 ),
               ),
     );
+  }
+
+  Future<void> _setBlocked(String action) async {
+    try {
+      final messaging = Get.find<MessagingController>();
+      if (action == 'block') {
+        await messaging.blockUser(widget.userId);
+      } else {
+        await messaging.unblockUser(widget.userId);
+      }
+      if (!mounted) return;
+      setState(() => _isBlocked = action == 'block');
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(action == 'block' ? 'User blocked.' : 'User unblocked.')),
+      );
+    } on Exception catch (exception) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(exception.toString())),
+      );
+    }
   }
 
   Widget _buildProfileHeader() {
@@ -402,20 +439,26 @@ class _ViewProfilePageState extends State<ViewProfilePage>
     return Row(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        _buildFollowColumn('Following', followingCount.toString()),
+          _buildFollowColumn('Following', followingCount.toString(), 'following'),
         Container(
           height: 24,
           width: 1,
           color: Colors.grey[300],
           margin: const EdgeInsets.symmetric(horizontal: 32),
         ),
-        _buildFollowColumn('Followers', followerCount.toString()),
+          _buildFollowColumn('Followers', followerCount.toString(), 'followers'),
       ],
     );
   }
 
-  Widget _buildFollowColumn(String label, String count) {
-    return Column(
+  Widget _buildFollowColumn(String label, String count, String kind) {
+    return InkWell(
+      key: Key('profile-$kind-list'),
+      onTap: () => Get.toNamed(
+        '/people/list',
+        arguments: {'kind': kind, 'userId': widget.userId, 'title': label},
+      ),
+      child: Column(
       children: [
         Text(
           count,
@@ -423,6 +466,7 @@ class _ViewProfilePageState extends State<ViewProfilePage>
         ),
         Text(label, style: TextStyle(fontSize: 14, color: Colors.grey[600])),
       ],
+      ),
     );
   }
 

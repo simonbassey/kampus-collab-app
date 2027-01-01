@@ -17,6 +17,12 @@ import '../pages/splash_screen.dart';
 import '../pages/first_screen.dart';
 import '../pages/auth/login_screen.dart';
 import '../pages/auth/signup_screen.dart';
+import '../pages/vault/vault_screens.dart';
+import '../pages/vault/vault_add_past_question_screen.dart';
+import '../pages/vault/vault_books_screens.dart';
+import '../pages/inbox/inbox_screens.dart';
+import '../pages/people/people_screens.dart';
+import '../pages/profile/view_profile_page.dart';
 
 class AppPages {
   static const initial = '/splash';
@@ -51,9 +57,75 @@ class AppPages {
     GetPage(name: '/feed', page: () => const FeedScreen()),
     GetPage(name: '/profile-setup', page: () => const ProfileSetupScreen()),
     GetPage(name: '/profile', page: () => const ProfilePage()),
+    GetPage(
+      name: '/profile/view',
+      page: () {
+        final args = Get.arguments as Map? ?? const {};
+        return ViewProfilePage(
+          userId: '${args['userId'] ?? ''}',
+          userName: '${args['userName'] ?? 'User'}',
+          userAvatar: '${args['userAvatar'] ?? ''}',
+        );
+      },
+    ),
     GetPage(name: '/chat_ai', page: () => const ChatAIPage()),
     GetPage(name: '/feed-search', page: () => const FeedSearchScreen()),
     GetPage(name: '/edit-profile', page: () => const EditProfilePage()),
-    GetPage(name: '/edit-student-details', page: () => const EditStudentDetailsPage()),
+    GetPage(
+      name: '/edit-student-details',
+      page: () => const EditStudentDetailsPage(),
+    ),
+    GetPage(name: '/vault', page: () => const VaultEntryScreen()),
+    GetPage(name: '/vault/books', page: () => const VaultBooksLandingScreen()),
+    GetPage(
+      name: '/vault/books/search',
+      page: () => const VaultBookSearchScreen(),
+    ),
+    GetPage(
+      name: '/vault/books/library',
+      page: () => const VaultMyLibraryScreen(),
+    ),
+    GetPage(
+      name: '/vault/books/shelf',
+      page: () => const VaultBookShelfScreen(),
+    ),
+    GetPage(
+      name: '/vault/books/popular',
+      page: () => const VaultPopularBooksScreen(),
+    ),
+    GetPage(
+      name: '/vault/books/details',
+      page: () => const VaultBookDetailsScreen(),
+    ),
+    GetPage(name: '/vault/levels', page: () => const VaultLevelScreen()),
+    GetPage(
+      name: '/vault/add-past-question',
+      page: () => const VaultAddPastQuestionScreen(),
+    ),
+    GetPage(name: '/vault/downloads', page: () => const VaultDownloadsScreen()),
+    GetPage(name: '/vault/courses', page: () => const VaultCourseScreen(), preventDuplicates: false),
+    GetPage(
+      name: '/vault/past-questions',
+      page: () => const VaultPastQuestionsScreen(),
+      preventDuplicates: false,
+    ),
+    GetPage(
+      name: '/vault/search-past-questions',
+      page: () => const VaultSearchPastQuestionsScreen(),
+    ),
+    GetPage(name: '/vault/preview', page: () => const VaultPdfPreviewScreen()),
+    GetPage(name: '/inbox', page: () => const InboxScreen()),
+    GetPage(name: '/people/discover', page: () => const DiscoverPeopleScreen()),
+    GetPage(name: '/people/list', page: () => const PeopleListScreen()),
+    GetPage(name: '/messaging/privacy', page: () => const MessagingPrivacyScreen()),
+    GetPage(name: '/inbox/requests', page: () => const MessageRequestsScreen()),
+    GetPage(
+      name: '/inbox/conversation',
+      page: () => const ConversationScreen(),
+    ),
+    GetPage(
+      name: '/inbox/new-conversation',
+      page: () => const NewConversationScreen(),
+    ),
   ];
 }

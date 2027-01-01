@@ -1,0 +1,46 @@
+{
+  "project_info": {
+    "project_number": "72386071114",
+    "project_id": "qolledge",
+    "storage_bucket": "qolledge.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:72386071114:android:b3b5be30027484ef6ff4b3",
+        "android_client_info": {
+          "package_name": "com.saviour.qolledge"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "72386071114-lf4i9fr4smei7eatij00us0bium405g3.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBC48p-0y6NTy2DbaNJg2rb-k1Qpc9Feas"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "72386071114-lf4i9fr4smei7eatij00us0bium405g3.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "72386071114-jdflp6q5v98u3h2onrj4g9g881ejmvco.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.saviour.qolledge"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

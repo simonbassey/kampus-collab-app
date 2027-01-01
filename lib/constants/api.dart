@@ -43,7 +43,9 @@ class ApiConstants {
   static const String getUserFollowing = '$apiPrefix/users/{userId}/following';
   static const String setUsername = '$apiPrefix/users/usernames/{username}/set';
   static const String followUser = '$apiPrefix/users/{userId}/follow';
-  static const String peopleRecommendations = '$apiPrefix/people/recommendations';
+  static const String peopleRecommendations =
+      '$apiPrefix/people/recommendations';
+  static const String peopleSearch = '$apiPrefix/people/search';
   static const String unfollowUser = '$apiPrefix/users/{userId}/unfollow';
 
   // Post endpoints
@@ -52,6 +54,25 @@ class ApiConstants {
   static const String getPostById = '$apiPrefix/posts/{id}';
   static const String postsFeed = '$apiPrefix/posts/feed';
   static const String searchPosts = '$apiPrefix/posts/search';
+
+  // Vault resource endpoints
+  static const String vaultResources = '$apiPrefix/vault/resources';
+  static const String vaultResourceById = '$apiPrefix/vault/resources/{id}';
+  static const String vaultFileAccess =
+      '$apiPrefix/vault/resources/{id}/file-access';
+
+  // Messaging endpoints implemented by Core-Service.
+  static const String chats = '$apiPrefix/chats';
+  static const String devices = '$apiPrefix/devices';
+  static const String deliveryReceipts =
+      '$apiPrefix/chats/{chatId}/messages/delivery-receipts';
+  static const String messageDeliveryReceipts =
+      '$apiPrefix/chats/{chatId}/messages/{messageId}/delivery-receipts';
+  static const String chatMessages = '$apiPrefix/chats/{chatId}/messages';
+  static const String chatReadState = '$apiPrefix/chats/{chatId}/read-state';
+  static const String chatMessageRead =
+      '$apiPrefix/chats/{chatId}/messages/{messageId}/read';
+  static const String messagingHub = '$baseUrl/hubs/messaging';
 
   // Student Profile endpoints
   static const String createStudentProfile =
@@ -65,6 +86,8 @@ class ApiConstants {
 
   // New Profile endpoints
   static const String getCurrentUserProfile = '$apiPrefix/profile/me';
+  static const String currentUserFollowing = '$apiPrefix/following/me';
+  static const String currentUserFollowers = '$apiPrefix/followers/me';
   static const String getUserProfileById = '$apiPrefix/profile/{userId}';
   static const String createAcademicProfile = '$apiPrefix/profile/me/academic';
   static const String profiles =

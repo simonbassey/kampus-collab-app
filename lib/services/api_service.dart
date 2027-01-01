@@ -9,6 +9,7 @@ class ApiService {
     : _client = client ?? AuthenticatedHttpClient.instance;
 
   final http.Client _client;
+  http.Client get client => _client;
 
   Uri _url(String endpoint) {
     final parsed = Uri.tryParse(endpoint);
@@ -19,9 +20,9 @@ class ApiService {
     final path = endpoint.startsWith('/') ? endpoint : '/$endpoint';
     return Uri.parse('$base$path');
   }
-  
+
   // Get the auth controller for token management
-  AuthController? get _authController => 
+  AuthController? get _authController =>
       Get.isRegistered<AuthController>() ? Get.find<AuthController>() : null;
 
   // Helper method to get auth headers
@@ -46,7 +47,7 @@ class ApiService {
   Future<http.Response> get(String endpoint) async {
     final url = _url(endpoint);
     final headers = await _getHeaders();
-    
+
     return await _client.get(url, headers: headers);
   }
 
@@ -54,31 +55,23 @@ class ApiService {
   Future<http.Response> post(String endpoint, dynamic body) async {
     final url = _url(endpoint);
     final headers = await _getHeaders();
-    
-    return await _client.post(
-      url,
-      headers: headers,
-      body: body,
-    );
+
+    return await _client.post(url, headers: headers, body: body);
   }
 
   // PUT request
   Future<http.Response> put(String endpoint, dynamic body) async {
     final url = _url(endpoint);
     final headers = await _getHeaders();
-    
-    return await _client.put(
-      url,
-      headers: headers,
-      body: body,
-    );
+
+    return await _client.put(url, headers: headers, body: body);
   }
 
   // DELETE request
   Future<http.Response> delete(String endpoint) async {
     final url = _url(endpoint);
     final headers = await _getHeaders();
-    
+
     return await _client.delete(url, headers: headers);
   }
 }

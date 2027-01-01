@@ -99,6 +99,15 @@ class FeedAppBar extends StatelessWidget {
                 // Search and notifications stay grouped at the end of the header.
                 Row(
                   children: [
+                    IconButton(
+                      tooltip: 'Discover people',
+                      onPressed: () => Get.toNamed('/people/discover'),
+                      icon: const Icon(
+                        Icons.people_outline,
+                        size: 24,
+                        color: Color(0xFF444444),
+                      ),
+                    ),
                     // Search button
                     Material(
                       color: Colors.transparent,

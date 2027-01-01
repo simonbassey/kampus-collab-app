@@ -6,11 +6,13 @@ import '../pages/post/create_post_page.dart';
 class CustomBottomNavBar extends StatelessWidget {
   final int currentIndex;
   final Function(int) onTap;
+  final bool showCreatePost;
 
   const CustomBottomNavBar({
     super.key,
     required this.currentIndex,
     required this.onTap,
+    this.showCreatePost = false,
   });
 
   @override
@@ -56,7 +58,7 @@ class CustomBottomNavBar extends StatelessWidget {
                       isActive: currentIndex == 1,
                       onTap: () => onTap(1),
                     ),
-                    const SizedBox(width: 40), // Space for FAB
+                    if (showCreatePost) const SizedBox(width: 40),
                     _buildNavItem(
                       index: 3,
                       svgPath: _getVaultSvg(),
@@ -67,14 +69,14 @@ class CustomBottomNavBar extends StatelessWidget {
                     _buildNavItem(
                       index: 4,
                       svgPath: _getAsqAiSvg(),
-                      label: 'AsqAI',
+                      label: 'Ask AI',
                       isActive: currentIndex == 4,
                       onTap: () => onTap(4),
                     ),
                   ],
                 ),
                 // Center floating action button with improved tap area
-                Positioned(
+                if (showCreatePost) Positioned(
                   top: -45,
                   child: GestureDetector(
                     // This ensures the entire area is tappable
@@ -85,6 +87,7 @@ class CustomBottomNavBar extends StatelessWidget {
                     },
                     // Create a larger invisible tap area
                     child: Container(
+                      key: const Key('bottom-nav-create-post'),
                       width:
                           80, // Larger than the visible button for better tapping
                       height:
@@ -104,7 +107,7 @@ class CustomBottomNavBar extends StatelessWidget {
                             shape: BoxShape.circle,
                             boxShadow: [
                               BoxShadow(
-                                color: Colors.black.withOpacity(0.25),
+                                color: Colors.black.withValues(alpha: 0.25),
                                 blurRadius: 4,
                                 offset: const Offset(0, 2),
                               ),
@@ -148,7 +151,7 @@ class CustomBottomNavBar extends StatelessWidget {
               width: 24,
               height: 24,
               colorFilter: ColorFilter.mode(
-                isActive ? const Color(0xFF4A90E2) : Colors.grey,
+                isActive ? const Color(0xFF5796FF) : Colors.grey,
                 BlendMode.srcIn,
               ),
             ),
@@ -157,7 +160,7 @@ class CustomBottomNavBar extends StatelessWidget {
               label,
               style: TextStyle(
                 fontSize: 12,
-                color: isActive ? const Color(0xFF4A90E2) : Colors.grey,
+                color: isActive ? const Color(0xFF5796FF) : Colors.grey,
                 fontWeight: FontWeight.w400,
               ),
             ),
