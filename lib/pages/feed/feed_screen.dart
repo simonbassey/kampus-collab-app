@@ -271,6 +271,9 @@ class _FeedScreenState extends State<FeedScreen>
           if (index == 3) {
             Get.toNamed('/vault');
           }
+          if (index == 4) {
+            Get.toNamed('/chat_ai');
+          }
         },
       ),
       backgroundColor: Colors.white,

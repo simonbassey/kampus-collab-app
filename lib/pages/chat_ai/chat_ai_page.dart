@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:get/get.dart';
+import '../../widgets/custom_bottom_navbar.dart';
 
 class ChatAIPage extends StatefulWidget {
   const ChatAIPage({Key? key}) : super(key: key);
@@ -59,6 +60,14 @@ class _ChatAIPageState extends State<ChatAIPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.white,
+      bottomNavigationBar: CustomBottomNavBar(
+        currentIndex: 4,
+        onTap: (index) {
+          if (index == 0) Get.offNamed('/feed');
+          if (index == 1) Get.offNamed('/inbox');
+          if (index == 3) Get.offNamed('/vault');
+        },
+      ),
       appBar: AppBar(
         backgroundColor: Colors.white,
         elevation: 1,

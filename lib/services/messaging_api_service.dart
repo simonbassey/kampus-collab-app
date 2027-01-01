@@ -38,6 +38,32 @@ class MessagingApiService {
     );
   }
 
+  Future<void> createConversation({
+    required List<String> participantIds,
+    String? title,
+  }) async {
+    if (participantIds.isEmpty) {
+      throw ArgumentError.value(
+        participantIds,
+        'participantIds',
+        'Must not be empty',
+      );
+    }
+    final response = await _api.post(
+      ApiConstants.chats,
+      jsonEncode({
+        'participantIds': participantIds,
+        if (title != null) 'title': title,
+      }),
+    );
+    if (!ApiConstants.isSuccessfulStatusCode(response.statusCode)) {
+      throw MessagingApiException(
+        _responseError(response),
+        statusCode: response.statusCode,
+      );
+    }
+  }
+
   Future<RegisteredDevice> registerDevice({
     required String installationId,
     required String token,
@@ -47,8 +73,8 @@ class MessagingApiService {
       ApiConstants.devices,
       jsonEncode({
         'installationId': installationId,
-      'type': 'Mobile',
-      'platform': isIos ? 'iOS' : 'Android',
+        'type': 'Mobile',
+        'platform': isIos ? 'iOS' : 'Android',
         if (isIos) 'apnsToken': token else 'fcmToken': token,
       }),
     );
@@ -232,6 +258,21 @@ class MessagingApiService {
         !decoded.containsKey('data'))
       throw const FormatException('Invalid messaging API response envelope');
     return decoded['data'];
+  }
+
+  String _responseError(http.Response response) {
+    if (response.body.trim().isEmpty) {
+      return 'Messaging request failed (HTTP ${response.statusCode}).';
+    }
+    try {
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map && decoded['message'] is String) {
+        return decoded['message'] as String;
+      }
+    } on FormatException {
+      // Keep non-JSON server error text visible.
+    }
+    return response.body.trim();
   }
 
   String _newClientId() {

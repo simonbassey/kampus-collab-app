@@ -85,6 +85,7 @@ class ApiConstants {
 
   // New Profile endpoints
   static const String getCurrentUserProfile = '$apiPrefix/profile/me';
+  static const String currentUserFollowing = '$apiPrefix/profile/me/following';
   static const String getUserProfileById = '$apiPrefix/profile/{userId}';
   static const String createAcademicProfile = '$apiPrefix/profile/me/academic';
   static const String profiles =

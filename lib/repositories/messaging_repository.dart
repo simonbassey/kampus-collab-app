@@ -8,6 +8,10 @@ class MessagingRepository {
   final MessagingApiService _api;
   Future<ConversationPage> conversations({int page = 1, int pageSize = 20}) =>
       _api.conversations(page: page, pageSize: pageSize);
+  Future<void> createConversation({
+    required List<String> participantIds,
+    String? title,
+  }) => _api.createConversation(participantIds: participantIds, title: title);
   Future<RegisteredDevice> registerDevice({
     required String installationId,
     required String token,

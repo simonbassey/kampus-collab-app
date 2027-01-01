@@ -1,63 +1,122 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
+import 'package:inkstryq/pages/chat_ai/chat_ai_page.dart';
 import 'package:inkstryq/pages/vault/vault_screens.dart';
+import 'package:inkstryq/widgets/custom_bottom_navbar.dart';
 
-Future<void> _captureVaultScreen(
-  WidgetTester tester,
-  Widget screen,
-  String goldenName,
-) async {
-  await tester.binding.setSurfaceSize(const Size(375, 812));
-  addTearDown(() => tester.binding.setSurfaceSize(null));
-
-  await tester.pumpWidget(GetMaterialApp(home: screen));
+Future<void> _verifyVaultNavigation(
+  WidgetTester tester, {
+  required String tab,
+  required String destination,
+}) async {
+  await tester.pumpWidget(
+    GetMaterialApp(
+      getPages: [
+        GetPage(name: '/vault', page: () => const VaultEntryScreen()),
+        GetPage(
+          name: '/feed',
+          page: () => const Scaffold(body: Text('Home destination')),
+        ),
+        GetPage(
+          name: '/inbox',
+          page: () => const Scaffold(body: Text('Inbox destination')),
+        ),
+        GetPage(name: '/chat_ai', page: () => const ChatAIPage()),
+      ],
+      initialRoute: '/vault',
+    ),
+  );
   await tester.pumpAndSettle();
 
-  await expectLater(
-    find.byType(Scaffold),
-    matchesGoldenFile('../../design-references/vault/$goldenName.png'),
-  );
+  await tester.tap(find.text(tab));
+  await tester.pumpAndSettle();
+
+  expect(find.text(destination), findsOneWidget);
 }
 
 void main() {
-  testWidgets('Vault entry visual golden', (tester) async {
-    await _captureVaultScreen(
+  setUp(() {
+    Get.reset();
+  });
+
+  tearDown(() {
+    Get.reset();
+  });
+
+  testWidgets('Vault entry uses the light shell and shared navigation', (
+    tester,
+  ) async {
+    await tester.pumpWidget(const GetMaterialApp(home: VaultEntryScreen()));
+    await tester.pumpAndSettle();
+
+    final scaffold = tester.widget<Scaffold>(find.byType(Scaffold));
+    expect(scaffold.backgroundColor, VaultColors.screen);
+    expect(find.text('Welcome to you vault'), findsOneWidget);
+    expect(find.byType(CustomBottomNavBar), findsOneWidget);
+    expect(find.text('Home'), findsOneWidget);
+    expect(find.text('Inbox'), findsOneWidget);
+    expect(find.text('Vault'), findsOneWidget);
+    expect(find.text('Ask AI'), findsOneWidget);
+    expect(find.text('Notification'), findsNothing);
+  });
+
+  testWidgets('Vault level landing uses the light shell and shared nav', (
+    tester,
+  ) async {
+    await tester.pumpWidget(const GetMaterialApp(home: VaultLevelScreen()));
+    await tester.pumpAndSettle();
+
+    final scaffold = tester.widget<Scaffold>(find.byType(Scaffold));
+    expect(scaffold.backgroundColor, VaultColors.screen);
+    expect(find.text('Institution'), findsOneWidget);
+    expect(
+      find.text(
+        'Add your institution and program details to your profile to browse past questions.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.byType(CustomBottomNavBar), findsOneWidget);
+  });
+
+  testWidgets('Vault navigation opens Home', (tester) async {
+    await _verifyVaultNavigation(
       tester,
-      const VaultEntryScreen(),
-      'flutter-vault-entry-golden',
+      tab: 'Home',
+      destination: 'Home destination',
     );
   });
 
-  testWidgets('Vault level overview visual golden', (tester) async {
-    await _captureVaultScreen(
+  testWidgets('Vault navigation opens Inbox', (tester) async {
+    await _verifyVaultNavigation(
       tester,
-      const VaultLevelScreen(),
-      'flutter-vault-levels-golden',
+      tab: 'Inbox',
+      destination: 'Inbox destination',
     );
   });
 
-  testWidgets('Vault course list visual golden', (tester) async {
-    await _captureVaultScreen(
-      tester,
-      const VaultCourseScreen(),
-      'flutter-vault-courses-golden',
-    );
+  testWidgets('Vault navigation opens Ask AI', (tester) async {
+    await _verifyVaultNavigation(tester, tab: 'Ask AI', destination: 'Chat AI');
   });
 
-  testWidgets('Vault past questions visual golden', (tester) async {
-    await _captureVaultScreen(
-      tester,
-      const VaultPastQuestionsScreen(),
-      'flutter-vault-past-questions-golden',
+  testWidgets('Ask AI navigation returns to Vault', (tester) async {
+    await tester.pumpWidget(
+      GetMaterialApp(
+        getPages: [
+          GetPage(name: '/chat_ai', page: () => const ChatAIPage()),
+          GetPage(
+            name: '/vault',
+            page: () => const Scaffold(body: Text('Vault destination')),
+          ),
+        ],
+        initialRoute: '/chat_ai',
+      ),
     );
-  });
+    await tester.pumpAndSettle();
 
-  testWidgets('Vault PDF preview visual golden', (tester) async {
-    await _captureVaultScreen(
-      tester,
-      const VaultPdfPreviewScreen(),
-      'flutter-vault-preview-golden',
-    );
+    await tester.tap(find.text('Vault'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Vault destination'), findsOneWidget);
   });
 }

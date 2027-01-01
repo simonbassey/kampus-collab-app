@@ -32,6 +32,7 @@ class MessagingController extends GetxController {
   final conversations = <ConversationListItem>[].obs;
   final isLoadingConversations = false.obs;
   final isLoadingMoreConversations = false.obs;
+  final isStartingConversation = false.obs;
   final hasMoreConversations = true.obs;
   final currentUserId = RxnString();
   final deliveryReceiptsByMessage = <int, List<MessageReceipt>>{}.obs;
@@ -41,6 +42,7 @@ class MessagingController extends GetxController {
   int _conversationPage = 1;
   static const _conversationPageSize = 20;
   int _generation = 0;
+  final Set<String> _createdButUnresolved = {};
 
   Future<void> loadConversations({bool refresh = false}) async {
     if (isLoadingConversations.value || isLoadingMoreConversations.value)
@@ -74,6 +76,104 @@ class MessagingController extends GetxController {
     } finally {
       isLoadingConversations.value = false;
       isLoadingMoreConversations.value = false;
+    }
+  }
+
+  Future<ConversationListItem> openOrCreateDirectConversation(
+    String participantId,
+  ) async {
+    final otherUserId = participantId.trim();
+    if (otherUserId.isEmpty) {
+      throw ArgumentError.value(
+        participantId,
+        'participantId',
+        'Must not be empty',
+      );
+    }
+    if (isStartingConversation.value) {
+      throw StateError('Another conversation is already being opened.');
+    }
+
+    isStartingConversation.value = true;
+    conversationsError.value = '';
+    try {
+      currentUserId.value ??= await _installation.currentUserId();
+      final selfId = currentUserId.value;
+      if (selfId == null || selfId.isEmpty) {
+        throw StateError('The authenticated user ID is unavailable.');
+      }
+      if (selfId == otherUserId) {
+        throw ArgumentError.value(
+          participantId,
+          'participantId',
+          'Cannot start a conversation with the current user',
+        );
+      }
+
+      var conversation = await _findDirectConversation(otherUserId, selfId);
+      if (conversation != null) {
+        _createdButUnresolved.remove(otherUserId);
+        return conversation;
+      }
+      if (_createdButUnresolved.contains(otherUserId)) {
+        throw StateError(
+          'The previous create request succeeded, but the conversation is not '
+          'available in the conversation list yet. Refresh Inbox before trying again.',
+        );
+      }
+
+      await _repository.createConversation(participantIds: [otherUserId]);
+      _createdButUnresolved.add(otherUserId);
+      conversation = await _findDirectConversation(otherUserId, selfId);
+      if (conversation == null) {
+        throw StateError(
+          'The conversation was created, but it is not available in the '
+          'conversation list yet. Refresh Inbox before trying again.',
+        );
+      }
+      _createdButUnresolved.remove(otherUserId);
+      return conversation;
+    } catch (exception) {
+      conversationsError.value = exception.toString();
+      rethrow;
+    } finally {
+      isStartingConversation.value = false;
+    }
+  }
+
+  Future<ConversationListItem?> _findDirectConversation(
+    String otherUserId,
+    String selfId,
+  ) async {
+    final items = <ConversationListItem>[];
+    var pageNumber = 1;
+    while (true) {
+      final page = await _repository.conversations(
+        page: pageNumber,
+        pageSize: _conversationPageSize,
+      );
+      items.addAll(page.items);
+      conversations.assignAll(items);
+      _conversationPage = page.page + 1;
+      hasMoreConversations.value = page.hasMore;
+
+      for (final item in page.items) {
+        final participantIds =
+            item.participants.map((participant) => participant.id).toSet();
+        if (!item.isGroupChat &&
+            participantIds.contains(selfId) &&
+            participantIds.contains(otherUserId)) {
+          return item;
+        }
+      }
+
+      if (!page.hasMore) return null;
+      if (page.items.isEmpty || page.page < pageNumber) {
+        throw const FormatException(
+          'Conversation pagination did not advance as expected.',
+        );
+      }
+      pageNumber = page.page + 1;
     }
   }
 
@@ -159,7 +259,12 @@ class MessagingController extends GetxController {
       _olderCursor = page.olderCursor;
       hasOlder.value = page.hasOlder;
       readState.value = results[1] as ChatReadState;
-      final incoming = currentUserId.value == null ? <ChatMessage>[] : messages.where((message) => message.senderId != currentUserId.value).toList();
+      final incoming =
+          currentUserId.value == null
+              ? <ChatMessage>[]
+              : messages
+                  .where((message) => message.senderId != currentUserId.value)
+                  .toList();
       final newest = incoming.isNotEmpty ? incoming.last : null;
       if (newest != null &&
           newest.id > (readState.value.lastReadMessageId ?? 0))

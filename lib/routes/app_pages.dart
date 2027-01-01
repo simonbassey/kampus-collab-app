@@ -18,6 +18,8 @@ import '../pages/first_screen.dart';
 import '../pages/auth/login_screen.dart';
 import '../pages/auth/signup_screen.dart';
 import '../pages/vault/vault_screens.dart';
+import '../pages/vault/vault_add_past_question_screen.dart';
+import '../pages/vault/vault_books_screens.dart';
 import '../pages/inbox/inbox_screens.dart';
 
 class AppPages {
@@ -61,14 +63,51 @@ class AppPages {
       page: () => const EditStudentDetailsPage(),
     ),
     GetPage(name: '/vault', page: () => const VaultEntryScreen()),
+    GetPage(name: '/vault/books', page: () => const VaultBooksLandingScreen()),
+    GetPage(
+      name: '/vault/books/search',
+      page: () => const VaultBookSearchScreen(),
+    ),
+    GetPage(
+      name: '/vault/books/library',
+      page: () => const VaultMyLibraryScreen(),
+    ),
+    GetPage(
+      name: '/vault/books/shelf',
+      page: () => const VaultBookShelfScreen(),
+    ),
+    GetPage(
+      name: '/vault/books/popular',
+      page: () => const VaultPopularBooksScreen(),
+    ),
+    GetPage(
+      name: '/vault/books/details',
+      page: () => const VaultBookDetailsScreen(),
+    ),
     GetPage(name: '/vault/levels', page: () => const VaultLevelScreen()),
+    GetPage(
+      name: '/vault/add-past-question',
+      page: () => const VaultAddPastQuestionScreen(),
+    ),
+    GetPage(name: '/vault/downloads', page: () => const VaultDownloadsScreen()),
     GetPage(name: '/vault/courses', page: () => const VaultCourseScreen()),
     GetPage(
       name: '/vault/past-questions',
       page: () => const VaultPastQuestionsScreen(),
     ),
+    GetPage(
+      name: '/vault/search-past-questions',
+      page: () => const VaultSearchPastQuestionsScreen(),
+    ),
     GetPage(name: '/vault/preview', page: () => const VaultPdfPreviewScreen()),
     GetPage(name: '/inbox', page: () => const InboxScreen()),
-    GetPage(name: '/inbox/conversation', page: () => const ConversationScreen()),
+    GetPage(
+      name: '/inbox/conversation',
+      page: () => const ConversationScreen(),
+    ),
+    GetPage(
+      name: '/inbox/new-conversation',
+      page: () => const NewConversationScreen(),
+    ),
   ];
 }

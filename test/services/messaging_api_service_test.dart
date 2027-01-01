@@ -159,6 +159,28 @@ void main() {
     },
   );
 
+  test('create conversation posts the documented participant IDs', () async {
+    late Map<String, dynamic> payload;
+    final service = MessagingApiService(
+      apiService: ApiService(
+        client: MockClient((request) async {
+          expect(request.method, 'POST');
+          expect(request.url.path, '/api/chats');
+          payload = jsonDecode(request.body) as Map<String, dynamic>;
+          return http.Response('', 200);
+        }),
+      ),
+    );
+
+    await service.createConversation(
+      participantIds: ['f59f4908-8c9b-4b44-9e2b-51ff06b3a351'],
+    );
+
+    expect(payload, {
+      'participantIds': ['f59f4908-8c9b-4b44-9e2b-51ff06b3a351'],
+    });
+  });
+
   test(
     'device registration and delivery acknowledgement use exact contracts',
     () async {
@@ -172,8 +194,8 @@ void main() {
               'data': {
                 'id': 5,
                 'installationId': 'f92e4d14-8bb4-49b8-b5c4-ff972f919ce0',
-            'type': 'Mobile',
-            'platform': 'Android',
+                'type': 'Mobile',
+                'platform': 'Android',
                 'registeredAt': '2026-12-31T00:00:00Z',
                 'isOnline': false,
               },

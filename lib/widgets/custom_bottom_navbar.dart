@@ -67,7 +67,7 @@ class CustomBottomNavBar extends StatelessWidget {
                     _buildNavItem(
                       index: 4,
                       svgPath: _getAsqAiSvg(),
-                      label: 'AsqAI',
+                      label: 'Ask AI',
                       isActive: currentIndex == 4,
                       onTap: () => onTap(4),
                     ),
@@ -104,7 +104,7 @@ class CustomBottomNavBar extends StatelessWidget {
                             shape: BoxShape.circle,
                             boxShadow: [
                               BoxShadow(
-                                color: Colors.black.withOpacity(0.25),
+                                color: Colors.black.withValues(alpha: 0.25),
                                 blurRadius: 4,
                                 offset: const Offset(0, 2),
                               ),
@@ -148,7 +148,7 @@ class CustomBottomNavBar extends StatelessWidget {
               width: 24,
               height: 24,
               colorFilter: ColorFilter.mode(
-                isActive ? const Color(0xFF4A90E2) : Colors.grey,
+                isActive ? const Color(0xFF5796FF) : Colors.grey,
                 BlendMode.srcIn,
               ),
             ),
@@ -157,7 +157,7 @@ class CustomBottomNavBar extends StatelessWidget {
               label,
               style: TextStyle(
                 fontSize: 12,
-                color: isActive ? const Color(0xFF4A90E2) : Colors.grey,
+                color: isActive ? const Color(0xFF5796FF) : Colors.grey,
                 fontWeight: FontWeight.w400,
               ),
             ),

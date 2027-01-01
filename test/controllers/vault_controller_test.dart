@@ -109,6 +109,41 @@ void main() {
     },
   );
 
+  test('search query is retained across resource pages', () async {
+    final requests = <http.Request>[];
+    final client = MockClient((request) async {
+      requests.add(request);
+      if (request.url.queryParameters['page'] == '0') {
+        return _page(
+          [
+            _paper(1, 2010),
+            ...List.generate(19, (index) => _material(index + 2)),
+          ],
+          0,
+          22,
+        );
+      }
+      return _page([_paper(21, 2011), _paper(22, 2020)], 1, 22);
+    });
+    final controller = VaultController(
+      repository: VaultRepository(
+        apiService: VaultApiService(apiService: ApiService(client: client)),
+      ),
+    );
+
+    await controller.loadResources(search: 'CSC1101');
+    await controller.loadMore();
+
+    expect(requests.map((request) => request.url.queryParameters['search']), [
+      'CSC1101',
+      'CSC1101',
+    ]);
+    expect(requests.map((request) => request.url.queryParameters['page']), [
+      '0',
+      '1',
+    ]);
+  });
+
   test('empty and failed responses leave explicit controller state', () async {
     var fail = false;
     final client = MockClient((_) async {

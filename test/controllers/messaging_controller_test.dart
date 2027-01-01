@@ -109,6 +109,56 @@ class _Repository extends MessagingRepository {
   }
 }
 
+class _NewConversationRepository extends MessagingRepository {
+  _NewConversationRepository({required this.items});
+
+  final List<ConversationListItem> items;
+  final createdParticipantIds = <List<String>>[];
+  bool publishCreatedConversation = true;
+
+  @override
+  Future<ConversationPage> conversations({
+    int page = 1,
+    int pageSize = 20,
+  }) async {
+    final start = (page - 1) * pageSize;
+    final end =
+        start + pageSize < items.length ? start + pageSize : items.length;
+    final pageItems =
+        start >= items.length
+            ? <ConversationListItem>[]
+            : items.sublist(start, end);
+    return ConversationPage(
+      items: pageItems,
+      totalCount: items.length,
+      page: page,
+      pageSize: pageSize,
+      hasMore: end < items.length,
+    );
+  }
+
+  @override
+  Future<void> createConversation({
+    required List<String> participantIds,
+    String? title,
+  }) async {
+    createdParticipantIds.add(participantIds);
+    if (publishCreatedConversation) {
+      items.add(
+        ConversationListItem(
+          id: 99,
+          isGroupChat: false,
+          participants: [
+            const ConversationParticipant(id: 'me'),
+            ConversationParticipant(id: participantIds.single),
+          ],
+          unreadCount: 0,
+        ),
+      );
+    }
+  }
+}
+
 class _Installation extends MessagingInstallationService {
   @override
   Future<String?> currentUserId() async => 'me';
@@ -128,6 +178,7 @@ class _Realtime extends MessagingRealtimeService {
   }) async {
     connectedInstallation = installationId;
   }
+
   @override
   Future<void> dispose() async => receiptEvents.close();
 }
@@ -190,13 +241,108 @@ void main() {
       await withRealtime.openChat(2);
       expect(realtime.connectedInstallation, 'installed-device');
       await withRealtime.send('my message');
-      realtime.receiptEvents.add(MessageReceipt(chatId: 2, messageId: 3, recipientUserId: 'peer', deliveredAt: _time, readAt: null, isDelivered: true, isRead: false));
+      realtime.receiptEvents.add(
+        MessageReceipt(
+          chatId: 2,
+          messageId: 3,
+          recipientUserId: 'peer',
+          deliveredAt: _time,
+          readAt: null,
+          isDelivered: true,
+          isRead: false,
+        ),
+      );
       await Future<void>.delayed(Duration.zero);
       expect(withRealtime.messageStatus(3, recipientCount: 1), 'Delivered');
-      realtime.receiptEvents.add(MessageReceipt(chatId: 2, messageId: 3, recipientUserId: 'peer', deliveredAt: _time, readAt: null, isDelivered: true, isRead: true));
+      realtime.receiptEvents.add(
+        MessageReceipt(
+          chatId: 2,
+          messageId: 3,
+          recipientUserId: 'peer',
+          deliveredAt: _time,
+          readAt: null,
+          isDelivered: true,
+          isRead: true,
+        ),
+      );
       await Future<void>.delayed(Duration.zero);
       expect(withRealtime.messageStatus(3, recipientCount: 1), 'Read');
       await realtime.dispose();
+    },
+  );
+
+  test(
+    'opens an existing direct conversation without creating a duplicate',
+    () async {
+      final repository = _NewConversationRepository(
+        items: [
+          ConversationListItem(
+            id: 12,
+            isGroupChat: false,
+            participants: const [
+              ConversationParticipant(id: 'me'),
+              ConversationParticipant(id: 'followed-user'),
+            ],
+            unreadCount: 0,
+          ),
+        ],
+      );
+      final controller = MessagingController(
+        repository: repository,
+        installation: _Installation(),
+      );
+
+      final conversation = await controller.openOrCreateDirectConversation(
+        'followed-user',
+      );
+
+      expect(conversation.id, 12);
+      expect(repository.createdParticipantIds, isEmpty);
+    },
+  );
+
+  test(
+    'creates a supported conversation and resolves its ID from the list',
+    () async {
+      final repository = _NewConversationRepository(items: []);
+      final controller = MessagingController(
+        repository: repository,
+        installation: _Installation(),
+      );
+
+      final conversation = await controller.openOrCreateDirectConversation(
+        'new-user',
+      );
+
+      expect(conversation.id, 99);
+      expect(repository.createdParticipantIds, [
+        ['new-user'],
+      ]);
+    },
+  );
+
+  test(
+    'does not repeat a successful create when the list cannot resolve it',
+    () async {
+      final repository = _NewConversationRepository(items: [])
+        ..publishCreatedConversation = false;
+      final controller = MessagingController(
+        repository: repository,
+        installation: _Installation(),
+      );
+
+      await expectLater(
+        controller.openOrCreateDirectConversation('new-user'),
+        throwsStateError,
+      );
+      await expectLater(
+        controller.openOrCreateDirectConversation('new-user'),
+        throwsStateError,
+      );
+
+      expect(repository.createdParticipantIds, [
+        ['new-user'],
+      ]);
     },
   );
 }
