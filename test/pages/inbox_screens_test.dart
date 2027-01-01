@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:convert';
 
@@ -21,6 +22,9 @@ class _InboxRepository extends MessagingRepository {
   final createdConversations = <List<String>>[];
   final initiatedRequests = <({List<String> participants, String initialMessage})>[];
   bool failNextUpload = false;
+  bool failNextSend = false;
+  Completer<void>? sendGate;
+  int _nextClientMessageId = 0;
   bool requestDeclined = false;
   String privacy = 'Everyone';
 
@@ -82,7 +86,8 @@ class _InboxRepository extends MessagingRepository {
   }
 
   @override
-  String newClientMessageId() => 'stable-client-message-id';
+  String newClientMessageId() =>
+      'stable-client-message-id-${++_nextClientMessageId}';
 
   @override
   Future<void> createConversation({
@@ -118,6 +123,11 @@ class _InboxRepository extends MessagingRepository {
       clientMessageId: clientMessageId,
       attachmentOnly: attachmentOnly,
     ));
+    await sendGate?.future;
+    if (failNextSend) {
+      failNextSend = false;
+      throw const FormatException('message send failed');
+    }
     return ChatMessage(
       id: 100 + sentMessages.length,
       chatId: chatId,
@@ -689,49 +699,116 @@ void main() {
     expect(repository.uploads, [101, 102]);
   });
 
-  testWidgets('failed attachment retry does not create a duplicate message', (tester) async {
-    final repository = _InboxRepository()..failNextUpload = true;
-    var pickerCalls = 0;
+  testWidgets(
+    'failed attachment retry keeps its message and file in the bubble',
+    (tester) async {
+      final repository = _InboxRepository()..failNextUpload = true;
+      var pickerCalls = 0;
+      final controller = MessagingController(
+        repository: repository,
+        installation: _Installation(),
+      );
+      Get.put(controller);
+      await tester.pumpWidget(
+        _conversationHarness(
+          documentPicker: () async {
+            pickerCalls++;
+            return XFile('C:/tmp/chat-retry.pdf', name: 'chat-retry.pdf');
+          },
+        ),
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('conversation-add')));
+      await tester.pump();
+      await tester.tap(find.byIcon(Icons.description_outlined));
+      await tester.pump();
+      await tester.enterText(
+        find.byKey(const Key('conversation-message')),
+        'text stays pending with its attachment',
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('conversation-send')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(
+        controller.outgoingAttachmentName(controller.messages.last),
+        'chat-retry.pdf',
+      );
+      expect(find.text('Attachment failed'), findsOneWidget);
+      expect(find.text('chat-retry.pdf'), findsOneWidget);
+      expect(
+        find.text('text stays pending with its attachment'),
+        findsOneWidget,
+      );
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('conversation-message')))
+            .controller!
+            .text,
+        '',
+      );
+      expect(repository.sentMessages, hasLength(1));
+      final firstClientId = repository.sentMessages.single.clientMessageId;
+      await tester.tap(find.byKey(const Key('conversation-message-retry')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(repository.sentMessages, hasLength(1));
+      expect(repository.uploads, [101, 101]);
+      expect(pickerCalls, 1);
+      expect(find.text('Attachment failed'), findsNothing);
+      expect(repository.sentMessages.single.clientMessageId, firstClientId);
+    },
+  );
+
+  testWidgets('send displays immediately and failed text can be retried', (
+    tester,
+  ) async {
+    final repository =
+        _InboxRepository()
+          ..sendGate = Completer<void>()
+          ..failNextSend = true;
     Get.put(
-      MessagingController(repository: repository, installation: _Installation()),
+      MessagingController(
+        repository: repository,
+        installation: _Installation(),
+      ),
     );
-    await tester.pumpWidget(
-      _conversationHarness(documentPicker: () async {
-        pickerCalls++;
-        return XFile('C:/tmp/chat-retry.pdf', name: 'chat-retry.pdf');
-      }),
-    );
-    await tester.pump();
-    await tester.tap(find.byKey(const Key('conversation-add')));
-    await tester.pump();
-    await tester.tap(find.byIcon(Icons.description_outlined));
-    await tester.pump();
+    await tester.pumpWidget(_conversationHarness());
+    await tester.pumpAndSettle();
     await tester.enterText(
       find.byKey(const Key('conversation-message')),
-      'text stays pending with its attachment',
+      'keep this message',
     );
     await tester.pump();
     await tester.tap(find.byKey(const Key('conversation-send')));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 50));
-    expect(find.byKey(const Key('conversation-attachment-error')), findsOneWidget);
-    expect(find.text('Attachment failed'), findsOneWidget);
-    expect(find.byKey(const Key('conversation-attachment-preview')), findsOneWidget);
-    expect(find.text('text stays pending with its attachment'), findsWidgets);
+
+    expect(find.text('keep this message'), findsOneWidget);
+    expect(find.text('Sending'), findsOneWidget);
     expect(
-      tester.widget<TextField>(
-        find.byKey(const Key('conversation-message')),
-      ).controller!.text,
-      'text stays pending with its attachment',
+      tester
+          .widget<TextField>(find.byKey(const Key('conversation-message')))
+          .controller!
+          .text,
+      '',
     );
-    expect(repository.sentMessages, hasLength(1));
-    await tester.tap(find.byKey(const Key('conversation-send')));
+
+    repository.sendGate!.complete();
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
-    expect(repository.sentMessages, hasLength(1));
-    expect(repository.uploads, [101, 101]);
-    expect(pickerCalls, 1);
-    expect(find.byKey(const Key('conversation-attachment-error')), findsNothing);
+    expect(find.text('Failed'), findsOneWidget);
+    expect(find.byKey(const Key('conversation-message-retry')), findsOneWidget);
+    final clientId = repository.sentMessages.single.clientMessageId;
+
+    repository.failNextSend = false;
+    await tester.tap(find.byKey(const Key('conversation-message-retry')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    expect(repository.sentMessages, hasLength(2));
+    expect(repository.sentMessages.last.content, 'keep this message');
+    expect(repository.sentMessages.last.clientMessageId, clientId);
+    expect(find.text('Failed'), findsNothing);
   });
 
   testWidgets('conversation bubble renders backend delivery status', (
@@ -776,12 +853,19 @@ void main() {
     expect(find.text('Hi, can we talk?'), findsNothing);
   });
 
-  testWidgets('messaging privacy selection persists through the repository', (tester) async {
+  testWidgets('messaging privacy selection persists through the repository', (
+    tester,
+  ) async {
     final repository = _InboxRepository();
     Get.put(
-      MessagingController(repository: repository, installation: _Installation()),
+      MessagingController(
+        repository: repository,
+        installation: _Installation(),
+      ),
     );
-    await tester.pumpWidget(const GetMaterialApp(home: MessagingPrivacyScreen()));
+    await tester.pumpWidget(
+      const GetMaterialApp(home: MessagingPrivacyScreen()),
+    );
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('messaging-privacy-setting')));
     await tester.pumpAndSettle();

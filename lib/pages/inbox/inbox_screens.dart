@@ -1440,11 +1440,6 @@ class _ConversationScreenState extends State<ConversationScreen> {
   bool _showAttachments = false;
   bool _showMenu = false;
   XFile? _pendingAttachment;
-  int? _pendingAttachmentMessageId;
-  String? _pendingClientMessageId;
-  bool _isSendingComposer = false;
-  bool _isUploadingAttachment = false;
-  String? _attachmentError;
   late final MessagingController _messaging;
 
   @override
@@ -1484,71 +1479,43 @@ class _ConversationScreenState extends State<ConversationScreen> {
   Future<void> _send() async {
     final text = _controller.text.trim();
     final attachment = _pendingAttachment;
-    if (_chat.id <= 0 ||
-        _isSendingComposer ||
-        (text.isEmpty && attachment == null)) {
+    if (_chat.id <= 0 || (text.isEmpty && attachment == null)) {
       return;
     }
 
-    if (attachment != null && _pendingAttachmentMessageId != null) {
-      await _uploadPendingAttachment(attachment);
-      return;
-    }
-
-    setState(() => _isSendingComposer = true);
-    _pendingClientMessageId ??= _messaging.newClientMessageId();
-    final message = await _messaging.sendMessage(
+    final send = _messaging.sendMessage(
       text,
-      clientMessageId: _pendingClientMessageId!,
+      clientMessageId: _messaging.newClientMessageId(),
       attachmentOnly: text.isEmpty && attachment != null,
+      attachment: attachment == null ? null : File(attachment.path),
+      fileName: attachment?.name,
+      contentType: attachment?.mimeType,
     );
-    if (!mounted) return;
-    if (message == null) {
-      setState(() => _isSendingComposer = false);
-      return;
-    }
-
-    _pendingClientMessageId = null;
-    if (attachment == null) {
-      setState(() {
-        _controller.clear();
-        _showAttachments = false;
-        _isSendingComposer = false;
-      });
-      return;
-    }
-    _pendingAttachmentMessageId = message.id;
-    await _uploadPendingAttachment(attachment);
+    setState(() {
+      _controller.clear();
+      _pendingAttachment = null;
+      _showAttachments = false;
+    });
+    await send;
   }
 
-  Future<void> _uploadPendingAttachment(XFile attachment) async {
-    final messageId = _pendingAttachmentMessageId;
-    if (messageId == null || _isUploadingAttachment) return;
-    setState(() {
-      _isSendingComposer = true;
-      _isUploadingAttachment = true;
-      _attachmentError = null;
-    });
-    final uploaded = await _messaging.upload(
-      messageId,
-      File(attachment.path),
-      fileName: attachment.name,
-      contentType: attachment.mimeType,
-    );
-    if (!mounted) return;
-    setState(() {
-      _isSendingComposer = false;
-      _isUploadingAttachment = false;
-      if (uploaded == null) {
-        _attachmentError = _messaging.error.value;
-      } else {
-        _controller.clear();
-        _pendingAttachment = null;
-        _pendingAttachmentMessageId = null;
-        _showAttachments = false;
-        _attachmentError = null;
-      }
-    });
+  String? _outgoingStatusLabel(ChatMessage message) {
+    switch (_messaging.outgoingStatus(message)) {
+      case OutgoingMessageStatus.sending:
+        return 'Sending';
+      case OutgoingMessageStatus.failed:
+        return 'Failed';
+      case OutgoingMessageStatus.uploadingAttachment:
+        return 'Uploading attachment';
+      case OutgoingMessageStatus.attachmentFailed:
+        return 'Attachment failed';
+      case OutgoingMessageStatus.sent:
+      case null:
+        return _messaging.messageStatus(
+          message.id,
+          recipientCount: _chat.recipientCount,
+        );
+    }
   }
 
   @override
@@ -1718,15 +1685,25 @@ class _ConversationScreenState extends State<ConversationScreen> {
                               ),
                               status:
                                   outgoing
-                                      ? (message.id ==
-                                              _pendingAttachmentMessageId
-                                          ? (_attachmentError != null
-                                              ? 'Attachment failed'
-                                              : 'Uploading attachment')
-                                          : _messaging.messageStatus(
-                                            message.id,
-                                            recipientCount: chat.recipientCount,
-                                          ))
+                                      ? _outgoingStatusLabel(message)
+                                      : null,
+                              attachmentName:
+                                  outgoing
+                                      ? _messaging.outgoingAttachmentName(
+                                        message,
+                                      )
+                                      : null,
+                              onRetry:
+                                  outgoing &&
+                                          (_messaging.outgoingStatus(message) ==
+                                                  OutgoingMessageStatus
+                                                      .failed ||
+                                              _messaging.outgoingStatus(
+                                                    message,
+                                                  ) ==
+                                                  OutgoingMessageStatus
+                                                      .attachmentFailed)
+                                      ? () => _messaging.retryMessage(message)
                                       : null,
                             ),
                           );
@@ -1765,15 +1742,6 @@ class _ConversationScreenState extends State<ConversationScreen> {
                                 ),
                               ),
                             ],
-                          ),
-                        ),
-                      if (_attachmentError?.isNotEmpty == true)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 8),
-                          child: Text(
-                            'Attachment failed: $_attachmentError. Tap send to retry.',
-                            key: const Key('conversation-attachment-error'),
-                            style: const TextStyle(color: Colors.red),
                           ),
                         ),
                       if (_showAttachments) ...[
@@ -1848,8 +1816,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
                           const SizedBox(width: 8),
                           InkWell(
                             key: const Key('conversation-send'),
-                            onTap:
-                                canSend && !_isSendingComposer ? _send : null,
+                            onTap: canSend ? _send : null,
                             borderRadius: BorderRadius.circular(16),
                             child: Container(
                               width: 72,
@@ -1862,21 +1829,11 @@ class _ConversationScreenState extends State<ConversationScreen> {
                                         : _blue,
                                 borderRadius: BorderRadius.circular(16),
                               ),
-                              child:
-                                  _isSendingComposer
-                                      ? const SizedBox(
-                                        width: 24,
-                                        height: 24,
-                                        child: CircularProgressIndicator(
-                                          color: Colors.white,
-                                          strokeWidth: 2,
-                                        ),
-                                      )
-                                      : Icon(
-                                        canSend ? Icons.send : Icons.mic,
-                                        color: Colors.white,
-                                        size: 34,
-                                      ),
+                              child: Icon(
+                                canSend ? Icons.send : Icons.mic,
+                                color: Colors.white,
+                                size: 34,
+                              ),
                             ),
                           ),
                         ],
@@ -1997,12 +1954,16 @@ class _MessageBubble extends StatelessWidget {
   final bool isOutgoing;
   final String time;
   final String? status;
+  final String? attachmentName;
+  final VoidCallback? onRetry;
 
   const _MessageBubble({
     required this.text,
     required this.isOutgoing,
     required this.time,
     this.status,
+    this.attachmentName,
+    this.onRetry,
   });
 
   @override
@@ -2020,9 +1981,26 @@ class _MessageBubble extends StatelessWidget {
                 ? Border.all(color: _blue, width: 3)
                 : Border.all(color: const Color(0xFFE6E6E6)),
       ),
-      child: Text(
-        text,
-        style: const TextStyle(color: _text, fontSize: 22, height: 1.25),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (attachmentName != null && attachmentName!.isNotEmpty) ...[
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.attach_file, color: _blue),
+                Flexible(child: Text(attachmentName!)),
+              ],
+            ),
+            if (text.isNotEmpty) const SizedBox(height: 8),
+          ],
+          if (text.isNotEmpty)
+            Text(
+              text,
+              style: const TextStyle(color: _text, fontSize: 22, height: 1.25),
+            ),
+        ],
       ),
     );
 
@@ -2047,6 +2025,14 @@ class _MessageBubble extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 16),
+              ],
+              if (onRetry != null) ...[
+                TextButton(
+                  key: const Key('conversation-message-retry'),
+                  onPressed: onRetry,
+                  child: const Text('Retry'),
+                ),
+                const SizedBox(width: 8),
               ],
               Text(
                 time,
