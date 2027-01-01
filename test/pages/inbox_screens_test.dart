@@ -6,12 +6,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:inkstryq/controllers/messaging_controller.dart';
-import 'package:inkstryq/models/followed_user_model.dart';
 import 'package:inkstryq/models/messaging_models.dart';
 import 'package:inkstryq/models/people_models.dart';
 import 'package:inkstryq/models/student_profile_model.dart';
 import 'package:inkstryq/repositories/messaging_repository.dart';
-import 'package:inkstryq/services/followed_users_api_service.dart';
 import 'package:inkstryq/services/messaging_installation_service.dart';
 import 'package:inkstryq/services/people_api_service.dart';
 import 'package:inkstryq/services/student_profile_service.dart';
@@ -20,6 +18,8 @@ import 'package:inkstryq/pages/inbox/inbox_screens.dart';
 class _InboxRepository extends MessagingRepository {
   final sentMessages = <({String content, String? clientMessageId, bool attachmentOnly})>[];
   final uploads = <int>[];
+  final createdConversations = <List<String>>[];
+  final initiatedRequests = <({List<String> participants, String initialMessage})>[];
   bool failNextUpload = false;
   bool requestDeclined = false;
   String privacy = 'Everyone';
@@ -83,6 +83,28 @@ class _InboxRepository extends MessagingRepository {
 
   @override
   String newClientMessageId() => 'stable-client-message-id';
+
+  @override
+  Future<void> createConversation({
+    required List<String> participantIds,
+    String? title,
+  }) async {
+    createdConversations.add(participantIds);
+  }
+
+  @override
+  Future<ConversationStart> initiateConversation({
+    required List<String> participantIds,
+    String? title,
+    String? initialMessage,
+    String? initialMessageClientId,
+  }) async {
+    initiatedRequests.add((
+      participants: participantIds,
+      initialMessage: initialMessage ?? '',
+    ));
+    return const ConversationStart(isRequest: true);
+  }
 
   @override
   Future<ChatMessage> send(
@@ -234,15 +256,29 @@ class _Installation extends MessagingInstallationService {
   Future<String?> registeredInstallationId() async => 'installed-device';
 }
 
-class _FollowedUsers extends FollowedUsersApiService {
-  @override
-  Future<List<FollowedUserModel>> getCurrentUserFollowing() async => const [
-    FollowedUserModel(userId: 'p1', displayName: 'Precious Eyo', username: 'precious_eyo'),
-    FollowedUserModel(userId: 'p2', displayName: 'Mary Okon', username: 'mary_okon'),
-  ];
-}
-
 class _PeopleApi extends PeopleApiService {
+  @override
+  Future<PeoplePage> recommendations({int page = 0, int pageSize = 20}) async =>
+      PeoplePage(
+        items: const [
+          PublicPerson(
+            userId: 'p1',
+            displayName: 'Precious Eyo',
+            username: 'precious_eyo',
+            isFollower: true,
+          ),
+          PublicPerson(
+            userId: 'p3',
+            displayName: 'New Person',
+            username: 'new_person',
+          ),
+        ],
+        page: page,
+        pageSize: pageSize,
+        totalCount: 2,
+        hasMore: false,
+      );
+
   @override
   Future<PeoplePage> search(String query, {int page = 0, int pageSize = 20}) async =>
       PeoplePage(
@@ -251,6 +287,8 @@ class _PeopleApi extends PeopleApiService {
             userId: 'p2',
             displayName: 'Mary Okon',
             username: 'mary_okon',
+            isFollowing: true,
+            isFollower: true,
           ),
         ],
         page: page,
@@ -401,7 +439,7 @@ void main() {
     },
   );
 
-  testWidgets('New Conversation searches follows and opens an existing chat', (
+  testWidgets('New Conversation shows suggestions and opens mutual chats', (
     tester,
   ) async {
     Get.put(
@@ -410,7 +448,6 @@ void main() {
         installation: _Installation(),
       ),
     );
-    Get.put<FollowedUsersApiService>(_FollowedUsers());
     Get.put<PeopleApiService>(_PeopleApi());
     await tester.pumpWidget(
       GetMaterialApp(
@@ -434,7 +471,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('New Conversation'), findsOneWidget);
     expect(find.text('Precious Eyo'), findsOneWidget);
-    expect(find.text('Mary Okon'), findsOneWidget);
+    expect(find.text('New Person'), findsOneWidget);
+    expect(find.text('Request'), findsNWidgets(2));
 
     await tester.enterText(
       find.byKey(const Key('new-conversation-search')),
@@ -443,11 +481,65 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Mary Okon'), findsOneWidget);
     expect(find.text('Precious Eyo'), findsNothing);
+    expect(find.text('Message'), findsOneWidget);
 
-    await tester.tap(find.byKey(const Key('followed-user-p2')));
+    await tester.tap(find.byKey(const Key('new-conversation-action-p2')));
     await tester.pumpAndSettle();
     expect(find.text('@mary_okon'), findsOneWidget);
     expect(find.text('sent body'), findsOneWidget);
+  });
+
+  testWidgets('request composer sends only after explicit confirmation', (tester) async {
+    final repository = _InboxRepository();
+    Get.put(
+      MessagingController(
+        repository: repository,
+        installation: _Installation(),
+      ),
+    );
+    Get.put<PeopleApiService>(_PeopleApi());
+    await tester.pumpWidget(
+      GetMaterialApp(
+        getPages: [
+          GetPage(
+            name: '/inbox/new-conversation',
+            page: () => const NewConversationScreen(),
+          ),
+          GetPage(
+            name: '/inbox/conversation',
+            page: () => const ConversationScreen(),
+          ),
+        ],
+        initialRoute: '/inbox/new-conversation',
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('new-conversation-action-p3')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('new-conversation-request-composer')), findsOneWidget);
+    expect(repository.initiatedRequests, isEmpty);
+    expect(repository.createdConversations, isEmpty);
+    expect(find.byKey(const Key('conversation-message')), findsNothing);
+
+    await tester.enterText(
+      find.byKey(const Key('new-conversation-request-message')),
+      'Hello, I would like to connect.',
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('new-conversation-send-request')));
+    await tester.pumpAndSettle();
+
+    expect(repository.initiatedRequests, hasLength(1));
+    expect(repository.initiatedRequests.single.participants, ['p3']);
+    expect(
+      repository.initiatedRequests.single.initialMessage,
+      'Hello, I would like to connect.',
+    );
+    expect(repository.createdConversations, isEmpty);
+    expect(find.byKey(const Key('conversation-message')), findsNothing);
+    expect(find.byKey(const Key('new-conversation-request-composer')), findsNothing);
+    expect(find.byKey(const Key('new-conversation-person-p3')), findsOneWidget);
   });
 
   testWidgets(

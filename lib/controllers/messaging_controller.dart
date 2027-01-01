@@ -167,10 +167,6 @@ class MessagingController extends GetxController {
         throw StateError('The authenticated user ID is unavailable.');
       }
       if (selfId == otherUserId) throw ArgumentError('Cannot message yourself.');
-      final existing = await _findDirectConversation(otherUserId, selfId);
-      if (existing != null) {
-        return ConversationStart(isRequest: false, chatId: existing.id);
-      }
       if (initialMessage.trim().isEmpty) {
         throw ArgumentError.value(
           initialMessage,

@@ -11,7 +11,6 @@ import '../../models/messaging_models.dart';
 import '../../models/people_models.dart';
 import '../../models/student_profile_model.dart';
 import '../../services/people_api_service.dart';
-import '../../services/followed_users_api_service.dart';
 import '../../services/messaging_realtime_service.dart';
 import '../../services/student_profile_service.dart';
 import '../../widgets/custom_bottom_navbar.dart';
@@ -382,14 +381,13 @@ class _NewConversationScreenState extends State<NewConversationScreen> {
   final _searchController = TextEditingController();
   final _initialMessageController = TextEditingController();
   late final MessagingController _messaging;
-  late final FollowedUsersApiService _followingService;
   late final PeopleApiService _peopleApi;
-  List<_FollowedUserOption> _users = const [];
-  List<_FollowedUserOption> _searchResults = const [];
+  List<_ConversationCandidate> _users = const [];
+  List<_ConversationCandidate> _searchResults = const [];
   String _search = '';
   String? _error;
   String? _selectedUserId;
-  int _usersWithoutProfileNames = 0;
+  _ConversationCandidate? _requestRecipient;
   bool _isLoading = true;
   bool _isSearchingPeople = false;
   int _searchGeneration = 0;
@@ -403,14 +401,10 @@ class _NewConversationScreenState extends State<NewConversationScreen> {
             : Get.put(
               MessagingController(realtime: MessagingRealtimeService()),
             );
-    _followingService =
-        Get.isRegistered<FollowedUsersApiService>()
-            ? Get.find<FollowedUsersApiService>()
-            : FollowedUsersApiService();
     _peopleApi = Get.isRegistered<PeopleApiService>()
         ? Get.find<PeopleApiService>()
         : PeopleApiService();
-    _loadFollowedUsers();
+    _loadInitialData();
   }
 
   @override
@@ -420,34 +414,23 @@ class _NewConversationScreenState extends State<NewConversationScreen> {
     super.dispose();
   }
 
-  Future<void> _loadFollowedUsers() async {
+  Future<void> _loadInitialData() async {
+    await Future.wait([
+      _loadRecommendations(),
+      _messaging.loadMessageRequests(),
+    ]);
+  }
+
+  Future<void> _loadRecommendations() async {
     setState(() {
       _isLoading = true;
       _error = null;
     });
     try {
-      final following = await _followingService.getCurrentUserFollowing();
-      final usersWithoutNames = following.where(
-        (person) => person.displayName.trim().isEmpty && person.username.trim().isEmpty,
-      ).length;
-      final users = following.map((person) {
-        final displayName = person.displayName.trim().isNotEmpty
-            ? person.displayName.trim()
-            : person.username.trim().isNotEmpty
-            ? person.username.trim()
-            : person.userId;
-        return _FollowedUserOption(
-          userId: person.userId,
-          displayName: displayName,
-          username: person.username,
-          profilePhotoUrl: person.profilePhotoUrl,
-          usesIdAsName: displayName == person.userId,
-        );
-      }).toList();
+      final result = await _peopleApi.recommendations();
       if (!mounted) return;
       setState(() {
-        _users = users;
-        _usersWithoutProfileNames = usersWithoutNames;
+        _users = result.items.map(_candidateFromPerson).toList();
         _isLoading = false;
       });
     } on Exception catch (exception) {
@@ -459,7 +442,19 @@ class _NewConversationScreenState extends State<NewConversationScreen> {
     }
   }
 
-  List<_FollowedUserOption> get _filteredUsers {
+  _ConversationCandidate _candidateFromPerson(PublicPerson person) =>
+      _ConversationCandidate(
+        userId: person.userId,
+        displayName: person.displayName.isEmpty
+            ? person.userId
+            : person.displayName,
+        username: person.username,
+        profilePhotoUrl: person.profilePhotoUrl,
+        isMutual: person.isFollowing == true && person.isFollower == true,
+        usesIdAsName: person.displayName.isEmpty,
+      );
+
+  List<_ConversationCandidate> get _filteredUsers {
     final query = _search.trim().toLowerCase();
     return query.isEmpty ? _users : _searchResults;
   }
@@ -488,17 +483,7 @@ class _NewConversationScreenState extends State<NewConversationScreen> {
       final result = await _peopleApi.search(query);
       if (!mounted || generation != _searchGeneration) return;
       setState(() {
-        _searchResults = result.items
-            .map((person) => _FollowedUserOption(
-                  userId: person.userId,
-                  displayName: person.displayName.isEmpty
-                      ? person.userId
-                      : person.displayName,
-                  username: person.username,
-                  profilePhotoUrl: person.profilePhotoUrl,
-                  usesIdAsName: person.displayName.isEmpty,
-                ))
-            .toList();
+        _searchResults = result.items.map(_candidateFromPerson).toList();
         _isSearchingPeople = false;
         _error = null;
       });
@@ -511,16 +496,55 @@ class _NewConversationScreenState extends State<NewConversationScreen> {
     }
   }
 
-  Future<void> _selectUser(_FollowedUserOption user) async {
+  bool _hasPendingRequest(_ConversationCandidate user) =>
+      _messaging.outgoingRequests.any(
+        (request) =>
+            request.recipientId == user.userId &&
+            request.status == MessageRequestStatus.pending,
+      );
+
+  void _openRequestComposer(_ConversationCandidate user) {
     if (_selectedUserId != null) return;
-    if (_messaging.outgoingRequests.any(
-      (request) =>
-          request.recipientId == user.userId &&
-          request.status == MessageRequestStatus.pending,
-    )) {
+    if (_hasPendingRequest(user)) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('A message request is already pending.')),
       );
+      return;
+    }
+    setState(() {
+      _requestRecipient = user;
+      _initialMessageController.clear();
+      _error = null;
+    });
+  }
+
+  Future<void> _openMessage(_ConversationCandidate user) async {
+    if (_selectedUserId != null) return;
+    setState(() {
+      _selectedUserId = user.userId;
+      _error = null;
+    });
+    try {
+      final conversation = await _messaging.openOrCreateDirectConversation(
+        user.userId,
+      );
+      if (!mounted) return;
+      await _openConversation(user, conversation.id);
+    } on Exception catch (exception) {
+      if (mounted) setState(() => _error = exception.toString());
+    } finally {
+      if (mounted) setState(() => _selectedUserId = null);
+    }
+  }
+
+  Future<void> _sendRequest() async {
+    final user = _requestRecipient;
+    final initialMessage = _initialMessageController.text.trim();
+    if (user == null || _selectedUserId != null || initialMessage.isEmpty) {
+      return;
+    }
+    if (_hasPendingRequest(user)) {
+      setState(() => _error = 'A message request is already pending.');
       return;
     }
     setState(() {
@@ -530,48 +554,245 @@ class _NewConversationScreenState extends State<NewConversationScreen> {
     try {
       final start = await _messaging.initiateDirectConversation(
         user.userId,
-        initialMessage: _initialMessageController.text,
+        initialMessage: initialMessage,
       );
       if (!mounted) return;
       if (start.isRequest) {
         await _messaging.loadMessageRequests();
         if (!mounted) return;
+        _initialMessageController.clear();
+        setState(() => _requestRecipient = null);
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text('Message request sent. Track it in Message Requests.'),
           ),
         );
-        _initialMessageController.clear();
         return;
       }
       final chatId = start.chatId;
       if (chatId == null || chatId <= 0) {
         throw StateError('The backend did not return a conversation ID.');
       }
-      final currentUserId = _messaging.currentUserId.value;
-      final handle =
-          user.username.isEmpty
-              ? ''
-              : '@${user.username.replaceFirst(RegExp(r'^@'), '')}';
-      final chat = InboxChat(
-        id: chatId,
-        draftMessage: _initialMessageController.text.trim(),
-        currentUserId: currentUserId,
-        recipientCount: 1,
-        name: user.displayName,
-        profilePhotoUrl: user.profilePhotoUrl,
-        handle: handle,
-        preview: '',
-        time: '',
-        unread: 0,
-      );
-      await Get.toNamed('/inbox/conversation', arguments: chat);
-      _initialMessageController.clear();
+      await _openConversation(user, chatId, draftMessage: initialMessage);
     } on Exception catch (exception) {
       if (mounted) setState(() => _error = exception.toString());
     } finally {
       if (mounted) setState(() => _selectedUserId = null);
     }
+  }
+
+  Future<void> _openConversation(
+    _ConversationCandidate user,
+    int chatId, {
+    String? draftMessage,
+  }) async {
+    final handle =
+        user.username.isEmpty
+            ? ''
+            : '@${user.username.replaceFirst(RegExp(r'^@'), '')}';
+    final chat = InboxChat(
+      id: chatId,
+      draftMessage: draftMessage,
+      currentUserId: _messaging.currentUserId.value,
+      recipientCount: 1,
+      name: user.displayName,
+      profilePhotoUrl: user.profilePhotoUrl,
+      handle: handle,
+      preview: '',
+      time: '',
+      unread: 0,
+    );
+    await Get.toNamed('/inbox/conversation', arguments: chat);
+  }
+
+  Widget _buildRequestComposer(_ConversationCandidate user) => Padding(
+    key: const Key('new-conversation-request-composer'),
+    padding: const EdgeInsets.all(24),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        TextButton.icon(
+          key: const Key('new-conversation-request-back'),
+          onPressed: _selectedUserId == null
+              ? () => setState(() {
+                  _requestRecipient = null;
+                  _error = null;
+                })
+              : null,
+          icon: const Icon(Icons.arrow_back),
+          label: const Text('Suggested people'),
+        ),
+        const SizedBox(height: 12),
+        Text(
+          'Send a request to ${user.displayName}',
+          style: const TextStyle(
+            color: _text,
+            fontSize: 18,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        const SizedBox(height: 8),
+        const Text(
+          'The conversation will appear in Chats if they accept your request.',
+          style: TextStyle(color: _muted),
+        ),
+        const SizedBox(height: 16),
+        TextField(
+          key: const Key('new-conversation-request-message'),
+          controller: _initialMessageController,
+          minLines: 3,
+          maxLines: 6,
+          onChanged: (_) => setState(() {}),
+          decoration: const InputDecoration(
+            hintText: 'Write your first message',
+            border: OutlineInputBorder(),
+            alignLabelWithHint: true,
+          ),
+        ),
+        if (_error != null) ...[
+          const SizedBox(height: 12),
+          Text(
+            _error!,
+            key: const Key('new-conversation-request-error'),
+            style: const TextStyle(color: Colors.red),
+          ),
+        ],
+        const SizedBox(height: 16),
+        FilledButton(
+          key: const Key('new-conversation-send-request'),
+          onPressed: _selectedUserId == null &&
+                  _initialMessageController.text.trim().isNotEmpty
+              ? _sendRequest
+              : null,
+          child: _selectedUserId == user.userId
+              ? const SizedBox.square(
+                  dimension: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Text('Send Request'),
+        ),
+      ],
+    ),
+  );
+
+  Widget _buildPeopleList(List<_ConversationCandidate> users) {
+    if (_isLoading) return const Center(child: CircularProgressIndicator());
+    if (_error != null && _users.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(_error!, textAlign: TextAlign.center),
+              const SizedBox(height: 12),
+              TextButton(
+                onPressed: _loadRecommendations,
+                child: const Text('Retry suggestions'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    if (_error != null && _search.trim().isNotEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(_error!, textAlign: TextAlign.center),
+              TextButton(
+                onPressed: () => _searchPeople(_search),
+                child: const Text('Retry search'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    if (_search.trim().length == 1) {
+      return const Center(
+        child: Text('Enter at least two characters to search people.'),
+      );
+    }
+    if (_isSearchingPeople) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (users.isEmpty) {
+      return Center(
+        child: Text(
+          _search.trim().isEmpty
+              ? 'No suggested people. Search to find someone.'
+              : 'No people found.',
+        ),
+      );
+    }
+
+    return ListView.separated(
+      padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
+      itemCount: users.length,
+      separatorBuilder: (_, __) => const Divider(height: 1),
+      itemBuilder: (context, index) {
+        final user = users[index];
+        final isSelected = _selectedUserId == user.userId;
+        final hasPendingRequest = _hasPendingRequest(user);
+        final photoUrl = user.profilePhotoUrl?.trim() ?? '';
+        final actionLabel = hasPendingRequest
+            ? 'Pending'
+            : user.isMutual
+            ? 'Message'
+            : 'Request';
+        final onAction = _selectedUserId != null || hasPendingRequest
+            ? null
+            : user.isMutual
+            ? () => _openMessage(user)
+            : () => _openRequestComposer(user);
+
+        return ListTile(
+          key: Key('new-conversation-person-${user.userId}'),
+          contentPadding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+          leading: CircleAvatar(
+            radius: 26,
+            backgroundColor: const Color(0xFFF2F2F2),
+            backgroundImage: photoUrl.isEmpty ? null : NetworkImage(photoUrl),
+            child: photoUrl.isNotEmpty
+                ? null
+                : Text(
+                    _avatarInitials(user.displayName),
+                    style: const TextStyle(
+                      color: _text,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+          ),
+          title: Text(
+            user.displayName,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          subtitle: user.username.isNotEmpty &&
+                  user.username != user.displayName
+              ? Text('@${user.username.replaceFirst(RegExp(r'^@'), '')}')
+              : user.usesIdAsName
+              ? const Text('Profile name unavailable')
+              : null,
+          trailing: isSelected
+              ? const SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : OutlinedButton(
+                  key: Key('new-conversation-action-${user.userId}'),
+                  onPressed: onAction,
+                  child: Text(actionLabel),
+                ),
+          onTap: onAction,
+        );
+      },
+    );
   }
 
   @override
@@ -597,9 +818,11 @@ class _NewConversationScreenState extends State<NewConversationScreen> {
                       size: 34,
                     ),
                   ),
-                  const Expanded(
+                  Expanded(
                     child: Text(
-                      'New Conversation',
+                      _requestRecipient == null
+                          ? 'New Conversation'
+                          : 'Message Request',
                       key: Key('new-conversation-title'),
                       style: TextStyle(
                         color: _text,
@@ -612,194 +835,32 @@ class _NewConversationScreenState extends State<NewConversationScreen> {
                 ],
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 24),
-              child: TextField(
-                key: const Key('new-conversation-search'),
-                controller: _searchController,
-                onChanged: _searchPeople,
-                decoration: InputDecoration(
-                  hintText: 'Search name or username',
-                  prefixIcon: const Icon(Icons.search, color: _muted),
-                  contentPadding: const EdgeInsets.symmetric(vertical: 14),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(14),
-                    borderSide: const BorderSide(color: Color(0xFFE0E0E0)),
-                  ),
-                  enabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(14),
-                    borderSide: const BorderSide(color: Color(0xFFE0E0E0)),
+            if (_requestRecipient == null)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 24),
+                child: TextField(
+                  key: const Key('new-conversation-search'),
+                  controller: _searchController,
+                  onChanged: _searchPeople,
+                  decoration: InputDecoration(
+                    hintText: 'Search name or username',
+                    prefixIcon: const Icon(Icons.search, color: _muted),
+                    contentPadding: const EdgeInsets.symmetric(vertical: 14),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: const BorderSide(color: Color(0xFFE0E0E0)),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: const BorderSide(color: Color(0xFFE0E0E0)),
+                    ),
                   ),
                 ),
               ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(24, 8, 24, 4),
-              child: TextField(
-                key: const Key('new-conversation-initial-message'),
-                controller: _initialMessageController,
-                minLines: 1,
-                maxLines: 3,
-                decoration: const InputDecoration(
-                  hintText: 'Write your first message',
-                  prefixIcon: Icon(Icons.chat_bubble_outline),
-                ),
-              ),
-            ),
-            const SizedBox(height: 10),
             Expanded(
-              child:
-                  _isLoading
-                      ? const Center(child: CircularProgressIndicator())
-                      : _error != null && _users.isEmpty
-                      ? Center(
-                        child: Padding(
-                          padding: const EdgeInsets.all(24),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                _error!,
-                                textAlign: TextAlign.center,
-                                style: const TextStyle(color: _muted),
-                              ),
-                              const SizedBox(height: 12),
-                              TextButton(
-                                onPressed: _loadFollowedUsers,
-                                child: const Text('Retry'),
-                              ),
-                            ],
-                          ),
-                        ),
-                      )
-                      : _error != null && _search.trim().isNotEmpty
-                      ? Center(
-                        child: Padding(
-                          padding: const EdgeInsets.all(24),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(_error!, textAlign: TextAlign.center),
-                              TextButton(
-                                onPressed: () => _searchPeople(_search),
-                                child: const Text('Retry search'),
-                              ),
-                            ],
-                          ),
-                        ),
-                      )
-                      : _search.trim().isNotEmpty && _search.trim().length < 2
-                      ? const Center(
-                        child: Text('Enter at least two characters to search people.'),
-                      )
-                      : _isSearchingPeople
-                      ? const Center(child: CircularProgressIndicator())
-                      : users.isEmpty
-                      ? const Center(
-                        child: Text('No people found.'),
-                      )
-                      : Column(
-                        children: [
-                          if (_usersWithoutProfileNames > 0)
-                            Padding(
-                              padding: const EdgeInsets.fromLTRB(24, 8, 24, 8),
-                              child: Text(
-                                'Some profile names could not be loaded; those users are shown by ID.',
-                                style: const TextStyle(
-                                  color: _muted,
-                                  fontSize: 13,
-                                ),
-                              ),
-                            ),
-                          if (_error != null)
-                            Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 24,
-                                vertical: 6,
-                              ),
-                              child: Text(
-                                _error!,
-                                style: const TextStyle(
-                                  color: Colors.red,
-                                  fontSize: 13,
-                                ),
-                              ),
-                            ),
-                          Expanded(
-                            child: ListView.separated(
-                              padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
-                              itemCount: users.length,
-                              separatorBuilder:
-                                  (_, __) => const Divider(height: 1),
-                              itemBuilder: (context, index) {
-                                final user = users[index];
-                                final isSelected =
-                                    _selectedUserId == user.userId;
-                                final photoUrl =
-                                    user.profilePhotoUrl?.trim() ?? '';
-                                return ListTile(
-                                  key: Key('followed-user-${user.userId}'),
-                                  contentPadding: const EdgeInsets.symmetric(
-                                    horizontal: 4,
-                                    vertical: 4,
-                                  ),
-                                  leading: CircleAvatar(
-                                    radius: 26,
-                                    backgroundColor: const Color(0xFFF2F2F2),
-                                    backgroundImage:
-                                        photoUrl.isEmpty
-                                            ? null
-                                            : NetworkImage(photoUrl),
-                                    child:
-                                        photoUrl.isNotEmpty
-                                            ? null
-                                            : Text(
-                                              _avatarInitials(user.displayName),
-                                              style: const TextStyle(
-                                                color: _text,
-                                                fontWeight: FontWeight.w700,
-                                              ),
-                                            ),
-                                  ),
-                                  title: Text(
-                                    user.displayName,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                  subtitle:
-                                      user.username.isNotEmpty &&
-                                              user.username != user.displayName
-                                          ? Text(
-                                            '@${user.username.replaceFirst(RegExp(r'^@'), '')}',
-                                          )
-                                          : user.usesIdAsName
-                                          ? const Text(
-                                            'Profile name unavailable',
-                                          )
-                                          : null,
-                                  trailing:
-                                      isSelected
-                                          ? const SizedBox(
-                                            width: 20,
-                                            height: 20,
-                                            child: CircularProgressIndicator(
-                                              strokeWidth: 2,
-                                            ),
-                                          )
-                                          : const Icon(
-                                            Icons.chevron_right,
-                                            color: _blue,
-                                          ),
-                                  onTap:
-                                      _selectedUserId == null
-                                          ? () => _selectUser(user)
-                                          : null,
-                                );
-                              },
-                            ),
-                          ),
-                        ],
-                      ),
+              child: _requestRecipient == null
+                  ? _buildPeopleList(users)
+                  : _buildRequestComposer(_requestRecipient!),
             ),
           ],
         ),
@@ -808,12 +869,13 @@ class _NewConversationScreenState extends State<NewConversationScreen> {
   }
 }
 
-class _FollowedUserOption {
-  const _FollowedUserOption({
+class _ConversationCandidate {
+  const _ConversationCandidate({
     required this.userId,
     required this.displayName,
     required this.username,
     required this.profilePhotoUrl,
+    required this.isMutual,
     required this.usesIdAsName,
   });
 
@@ -821,6 +883,7 @@ class _FollowedUserOption {
   final String displayName;
   final String username;
   final String? profilePhotoUrl;
+  final bool isMutual;
   final bool usesIdAsName;
 }
 

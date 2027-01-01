@@ -24,6 +24,8 @@ void main() {
                 'username': 'alex',
                 'profilePhotoUrl': 'https://example.test/alex.png',
                 'institutionName': 'North University',
+                'isFollowing': true,
+                'isFollower': true,
               },
             ],
             'page': request.url.queryParameters['page'] == '3' ? 3 : 0,
@@ -48,6 +50,8 @@ void main() {
     });
     expect(suggestions.items.single.profilePhotoUrl, 'https://example.test/alex.png');
     expect(suggestions.items.single.institutionName, 'North University');
+    expect(suggestions.items.single.isFollowing, isTrue);
+    expect(suggestions.items.single.isFollower, isTrue);
     expect(suggestions.hasMore, isTrue);
     expect(results.page, 3);
     expect(results.hasMore, isFalse);
