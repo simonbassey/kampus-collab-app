@@ -20,7 +20,7 @@ class MyApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         fontFamily: GoogleFonts.inter().fontFamily,
-        // Using Inter as default font
+        // Inter-Regular.ttf is bundled to keep the shared family offline.
         textTheme: TextTheme(
           // Display styles - Large (Monda)
           displayLarge: TextStyle(
@@ -57,39 +57,39 @@ class MyApp extends StatelessWidget {
             fontWeight: FontWeight.w700, // Bold
           ),
 
-          // Title styles - Small (Monda)
+          // Title styles - Regular (Monda)
           titleLarge: TextStyle(
             fontFamily: 'Monda',
             fontSize: 22,
-            fontWeight: FontWeight.w500, // Medium (Regular)
+            fontWeight: FontWeight.w400,
           ),
           titleMedium: TextStyle(
             fontFamily: 'Monda',
             fontSize: 16,
-            fontWeight: FontWeight.w500, // Medium (Regular)
+            fontWeight: FontWeight.w400,
             letterSpacing: 0.1,
           ),
           titleSmall: TextStyle(
             fontFamily: 'Monda',
             fontSize: 14,
-            fontWeight: FontWeight.w500, // Medium (Regular)
+            fontWeight: FontWeight.w400,
             letterSpacing: 0.1,
           ),
 
           // Body styles - Regular
           bodyLarge: TextStyle(
             fontSize: 16,
-            fontWeight: FontWeight.w400, // Light
+            fontWeight: FontWeight.w400,
             letterSpacing: 0.5,
           ),
           bodyMedium: TextStyle(
             fontSize: 14,
-            fontWeight: FontWeight.w400, // Light
+            fontWeight: FontWeight.w400,
             letterSpacing: 0.25,
           ),
           bodySmall: TextStyle(
             fontSize: 12,
-            fontWeight: FontWeight.w400, // Light
+            fontWeight: FontWeight.w400,
             letterSpacing: 0.4,
           ),
 
