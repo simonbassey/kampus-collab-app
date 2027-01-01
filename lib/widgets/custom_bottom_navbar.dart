@@ -69,7 +69,7 @@ class CustomBottomNavBar extends StatelessWidget {
                     _buildNavItem(
                       index: 4,
                       svgPath: _getAsqAiSvg(),
-                      label: 'Ask AI',
+                      label: 'AsqAI',
                       isActive: currentIndex == 4,
                       onTap: () => onTap(4),
                     ),
