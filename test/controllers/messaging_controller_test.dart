@@ -10,6 +10,7 @@ import 'package:inkstryq/services/messaging_realtime_service.dart';
 class _Repository extends MessagingRepository {
   final sent = <String>[];
   final acknowledgements = <List<int>>[];
+  final deferredSends = <String, Completer<ChatMessage>>{};
   @override
   Future<ConversationPage> conversations({
     int page = 1,
@@ -103,6 +104,8 @@ class _Repository extends MessagingRepository {
     bool attachmentOnly = false,
   }) async {
     sent.add(content);
+    final deferred = deferredSends[content];
+    if (deferred != null) return deferred.future;
     return ChatMessage(
       id: 3,
       chatId: chatId,
@@ -275,6 +278,68 @@ void main() {
       await realtime.dispose();
     },
   );
+
+  test('optimistic messages reconcile once and keep their send order', () async {
+    final repo = _Repository();
+    final firstResponse = Completer<ChatMessage>();
+    final secondResponse = Completer<ChatMessage>();
+    repo.deferredSends['first'] = firstResponse;
+    repo.deferredSends['second'] = secondResponse;
+    final controller = MessagingController(
+      repository: repo,
+      installation: _Installation(),
+    );
+    await controller.openChat(2);
+
+    final first = controller.sendMessage(
+      'first',
+      clientMessageId: 'first-client-id',
+    );
+    final second = controller.sendMessage(
+      'second',
+      clientMessageId: 'second-client-id',
+    );
+    expect(
+      controller.messages
+          .where((message) => message.senderId == 'me')
+          .map((message) => message.content),
+      ['first', 'second'],
+    );
+
+    final secondServerMessage = ChatMessage(
+      id: 4,
+      chatId: 2,
+      senderId: 'me',
+      clientMessageId: 'second-client-id',
+      content: 'second',
+      sentAt: _time,
+      isDeleted: false,
+    );
+    controller.addRealtimeMessage(secondServerMessage);
+    secondResponse.complete(secondServerMessage);
+    firstResponse.complete(
+      ChatMessage(
+        id: 3,
+        chatId: 2,
+        senderId: 'me',
+        clientMessageId: 'first-client-id',
+        content: 'first',
+        sentAt: _time,
+        isDeleted: false,
+      ),
+    );
+    await Future.wait([first, second]);
+
+    expect(controller.messages.where((message) => message.senderId == 'me'),
+        hasLength(2));
+    await controller.openChat(2);
+    expect(
+      controller.messages
+          .where((message) => message.senderId == 'me')
+          .map((message) => message.content),
+      ['first', 'second'],
+    );
+  });
 
   test(
     'opens an existing direct conversation without creating a duplicate',

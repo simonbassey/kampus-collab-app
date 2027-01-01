@@ -4,8 +4,16 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:inkstryq/constants/api.dart';
+import 'package:inkstryq/controllers/auth_controller.dart';
 import 'package:inkstryq/services/api_service.dart';
+import 'package:inkstryq/services/auth_service.dart';
 import 'package:inkstryq/services/messaging_api_service.dart';
+import 'package:get/get.dart';
+
+class _UploadAuthService extends AuthService {
+  @override
+  Future<String?> getToken() async => 'test-upload-token';
+}
 
 void main() {
   test('history uses backend cursor query and parses response DTO', () async {
@@ -173,14 +181,23 @@ void main() {
     () async {
       final file = File('${Directory.systemTemp.path}/messaging-test.pdf');
       await file.writeAsBytes([37, 80, 68, 70]);
+      Get.put(
+        AuthController(
+          authService: _UploadAuthService(),
+          restoreSessionOnInit: false,
+        ),
+      );
       try {
         final client = MockClient((request) async {
           expect(request.method, 'POST');
+          expect(request.url.origin, Uri.parse(ApiConstants.baseUrl).origin);
           expect(request.url.path, '/api/chats/11/messages/18/attachments');
+          expect(request.headers['authorization'], 'Bearer test-upload-token');
           expect(
             request.headers['content-type'],
             startsWith('multipart/form-data;'),
           );
+          expect(request.headers['accept'], 'application/json');
           final body = utf8.decode(request.bodyBytes);
           expect(body, contains('name="file"'));
           expect(body, contains('filename="notes.pdf"'));
@@ -204,6 +221,7 @@ void main() {
         expect(result.contentType, 'application/pdf');
       } finally {
         await file.delete();
+        await Get.delete<AuthController>(force: true);
       }
     },
   );
@@ -229,6 +247,35 @@ void main() {
             (error) => error.message,
             'message',
             contains('Storage rejected'),
+          ),
+        ),
+      );
+    } finally {
+      await file.delete();
+    }
+  });
+
+  test('attachment upload reports backend bare-string validation errors', () async {
+    final file = File('${Directory.systemTemp.path}/messaging-test.pdf');
+    await file.writeAsBytes([37, 80, 68, 70]);
+    try {
+      final service = MessagingApiService(
+        apiService: ApiService(
+          client: MockClient(
+            (_) async => http.Response(
+              jsonEncode('Attachment content signature does not match its declared type.'),
+              400,
+            ),
+          ),
+        ),
+      );
+      await expectLater(
+        service.uploadAttachment(11, 18, file),
+        throwsA(
+          isA<MessagingApiException>().having(
+            (error) => error.message,
+            'message',
+            contains('signature does not match'),
           ),
         ),
       );

@@ -7,6 +7,33 @@ import '../repositories/messaging_repository.dart';
 import '../services/messaging_realtime_service.dart';
 import '../services/messaging_installation_service.dart';
 
+enum OutgoingMessageStatus {
+  sending,
+  sent,
+  failed,
+  uploadingAttachment,
+  attachmentFailed,
+}
+
+class _OutgoingMessageState {
+  _OutgoingMessageState(
+    this.message, {
+    this.attachment,
+    this.fileName,
+    this.contentType,
+    required this.attachmentOnly,
+  }) : orderAt = message.sentAt;
+
+  ChatMessage message;
+  final DateTime orderAt;
+  File? attachment;
+  final String? fileName;
+  final String? contentType;
+  final bool attachmentOnly;
+  OutgoingMessageStatus status = OutgoingMessageStatus.sending;
+  bool inFlight = false;
+}
+
 class MessagingController extends GetxController {
   MessagingController({
     MessagingRepository? repository,
@@ -23,6 +50,10 @@ class MessagingController extends GetxController {
   StreamSubscription? _readUpdateSubscription;
   StreamSubscription? _receiptSubscription;
   final messages = <ChatMessage>[].obs;
+  final Map<String, _OutgoingMessageState> _outgoingMessages = {};
+  int _nextOptimisticMessageId = 0;
+  int _activeSends = 0;
+  DateTime? _lastOptimisticSentAt;
   final isLoading = false.obs;
   final isLoadingMore = false.obs;
   final isSending = false.obs;
@@ -167,10 +198,6 @@ class MessagingController extends GetxController {
         throw StateError('The authenticated user ID is unavailable.');
       }
       if (selfId == otherUserId) throw ArgumentError('Cannot message yourself.');
-      final existing = await _findDirectConversation(otherUserId, selfId);
-      if (existing != null) {
-        return ConversationStart(isRequest: false, chatId: existing.id);
-      }
       if (initialMessage.trim().isEmpty) {
         throw ArgumentError.value(
           initialMessage,
@@ -365,10 +392,19 @@ class MessagingController extends GetxController {
       final reconciled =
           <int, ChatMessage>{
               for (final message in page.messages) message.id: message,
-              for (final message in messages) message.id: message,
+              for (final message in messages.where(
+                (message) => message.chatId == chatId,
+              ))
+                message.id: message,
+              for (final state in _outgoingMessages.values.where(
+                (state) => state.message.chatId == chatId,
+              ))
+                state.message.id: state.message,
             }.values.toList()
             ..sort((a, b) {
-              final byTime = a.sentAt.compareTo(b.sentAt);
+              final byTime = _orderingTimestamp(a).compareTo(
+                _orderingTimestamp(b),
+              );
               return byTime != 0 ? byTime : a.id.compareTo(b.id);
             });
       messages.assignAll(reconciled);
@@ -430,32 +466,186 @@ class MessagingController extends GetxController {
     String text, {
     required String clientMessageId,
     bool attachmentOnly = false,
+    File? attachment,
+    String? fileName,
+    String? contentType,
   }) async {
     final chatId = _chatId;
     if (chatId == null ||
         (text.trim().isEmpty && !attachmentOnly) ||
-        isSending.value) {
+        clientMessageId.trim().isEmpty) {
       return null;
     }
-    isSending.value = true;
+    final clientId = clientMessageId.trim();
+    final existing = _outgoingMessages[clientId];
+    if (existing != null) return existing.message;
+    final optimistic = ChatMessage(
+      id: --_nextOptimisticMessageId,
+      chatId: chatId,
+      senderId: currentUserId.value,
+      clientMessageId: clientId,
+      content: text.trim(),
+      sentAt: _nextOptimisticTimestamp(),
+      isDeleted: false,
+    );
+    final state = _OutgoingMessageState(
+      optimistic,
+      attachment: attachment,
+      fileName: _attachmentFileName(fileName),
+      contentType: contentType,
+      attachmentOnly: attachmentOnly,
+    );
+    _outgoingMessages[clientId] = state;
+    messages.add(optimistic);
+    state.status = OutgoingMessageStatus.sending;
     error.value = '';
+    messages.refresh();
+    return _transmitOutgoing(state);
+  }
+
+  Future<ChatMessage?> _transmitOutgoing(_OutgoingMessageState state) async {
+    if (state.inFlight) return state.message;
+    state.inFlight = true;
+    _activeSends++;
+    isSending.value = true;
     try {
-      final message = await _repository.send(
-        chatId,
-        text.trim(),
-        clientMessageId: clientMessageId,
-        attachmentOnly: attachmentOnly,
-      );
-      addRealtimeMessage(message);
-      unawaited(_refreshOutgoingReceipts([message]));
-      return message;
+      if (state.message.id < 0) {
+        final message = await _repository.send(
+          state.message.chatId,
+          state.message.content ?? '',
+          clientMessageId: state.message.clientMessageId,
+          attachmentOnly: state.attachmentOnly,
+        );
+        _replaceOutgoingMessage(state, message);
+        unawaited(_refreshOutgoingReceipts([message]));
+      }
+
+      final attachment = state.attachment;
+      if (attachment != null) {
+        state.status = OutgoingMessageStatus.uploadingAttachment;
+        messages.refresh();
+        try {
+          await _repository.uploadAttachment(
+            state.message.chatId,
+            state.message.id,
+            attachment,
+            fileName: state.fileName,
+            contentType: state.contentType,
+          );
+          state.attachment = null;
+        } catch (exception) {
+          error.value = exception.toString();
+          state.status = OutgoingMessageStatus.attachmentFailed;
+          messages.refresh();
+          return state.message;
+        }
+      }
+
+      state.status = OutgoingMessageStatus.sent;
+      state.inFlight = false;
+      messages.refresh();
+      return state.message;
     } catch (e) {
       error.value = e.toString();
+      state.status = OutgoingMessageStatus.failed;
+      messages.refresh();
       return null;
     } finally {
-      isSending.value = false;
+      state.inFlight = false;
+      _activeSends--;
+      isSending.value = _activeSends > 0;
     }
   }
+
+  OutgoingMessageStatus? outgoingStatus(ChatMessage message) =>
+      message.clientMessageId == null
+          ? null
+          : _outgoingMessages[message.clientMessageId]?.status;
+
+  String? outgoingAttachmentName(ChatMessage message) =>
+      message.clientMessageId == null
+          ? null
+          : _outgoingMessages[message.clientMessageId]?.fileName;
+
+  Future<void> retryMessage(ChatMessage message) async {
+    final clientId = message.clientMessageId;
+    if (clientId == null) return;
+    final state = _outgoingMessages[clientId];
+    if (state == null ||
+        state.inFlight ||
+        (state.status != OutgoingMessageStatus.failed &&
+            state.status != OutgoingMessageStatus.attachmentFailed)) {
+      return;
+    }
+    if (state.status == OutgoingMessageStatus.attachmentFailed &&
+        state.message.id > 0) {
+      state.status = OutgoingMessageStatus.uploadingAttachment;
+      messages.refresh();
+      state.inFlight = true;
+      _activeSends++;
+      isSending.value = true;
+      try {
+        await _repository.uploadAttachment(
+          state.message.chatId,
+          state.message.id,
+          state.attachment!,
+          fileName: state.fileName,
+          contentType: state.contentType,
+        );
+        state.attachment = null;
+        state.status = OutgoingMessageStatus.sent;
+      } catch (exception) {
+        error.value = exception.toString();
+        state.status = OutgoingMessageStatus.attachmentFailed;
+      } finally {
+        state.inFlight = false;
+        _activeSends--;
+        isSending.value = _activeSends > 0;
+        messages.refresh();
+      }
+      return;
+    }
+    state.status = OutgoingMessageStatus.sending;
+    messages.refresh();
+    await _transmitOutgoing(state);
+  }
+
+  void _replaceOutgoingMessage(
+    _OutgoingMessageState state,
+    ChatMessage message,
+  ) {
+    final optimisticId = state.message.id;
+    final existingIndex = messages.indexWhere(
+      (item) =>
+          item.clientMessageId == state.message.clientMessageId ||
+          item.id == optimisticId ||
+          item.id == message.id,
+    );
+    state.message = message;
+    if (existingIndex >= 0) {
+      messages[existingIndex] = message;
+    } else {
+      messages.add(message);
+    }
+    messages.refresh();
+  }
+
+  String? _attachmentFileName(String? value) =>
+      value?.split(RegExp(r'[/\\]')).last;
+
+  DateTime _nextOptimisticTimestamp() {
+    final now = DateTime.now();
+    final previous = _lastOptimisticSentAt;
+    final next =
+        previous != null && !now.isAfter(previous)
+            ? previous.add(const Duration(microseconds: 1))
+            : now;
+    _lastOptimisticSentAt = next;
+    return next;
+  }
+
+  DateTime _orderingTimestamp(ChatMessage message) =>
+      _outgoingMessages[message.clientMessageId]?.orderAt ?? message.sentAt;
 
   Future<MessageAttachment?> upload(
     int messageId,
@@ -491,7 +681,20 @@ class MessagingController extends GetxController {
 
   void addRealtimeMessage(ChatMessage message) {
     if (message.chatId != _chatId) return;
-    final index = messages.indexWhere((item) => item.id == message.id);
+    final outgoing =
+        message.clientMessageId == null
+            ? null
+            : _outgoingMessages[message.clientMessageId];
+    if (outgoing != null) {
+      _replaceOutgoingMessage(outgoing, message);
+      return;
+    }
+    final index = messages.indexWhere(
+      (item) =>
+          item.id == message.id ||
+          (message.clientMessageId != null &&
+              item.clientMessageId == message.clientMessageId),
+    );
     if (index >= 0) {
       messages[index] = message;
       return;
@@ -537,7 +740,11 @@ class MessagingController extends GetxController {
   Future<void> _refreshOutgoingReceipts(List<ChatMessage> items) async {
     final chatId = _chatId;
     final userId = currentUserId.value;
-    if (chatId == null || userId == null) return;
+    if (chatId == null ||
+        userId == null ||
+        items.any((message) => message.chatId != chatId)) {
+      return;
+    }
     for (final message in items.where(
       (message) => message.senderId == userId,
     )) {

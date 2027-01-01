@@ -323,7 +323,10 @@ class MessagingApiService {
         }.contains(resolvedContentType)) {
       throw ArgumentError('This attachment type is not supported.');
     }
-    final request = http.MultipartRequest('POST', uri)
+    final request = http.MultipartRequest(
+      'POST',
+      _api.resolveUrl(uri.toString()),
+    )
       ..files.add(
         await http.MultipartFile.fromPath(
           'file',
@@ -332,7 +335,7 @@ class MessagingApiService {
           contentType: MediaType.parse(resolvedContentType),
         ),
       );
-    final response = await _client.send(request);
+    final response = await _api.sendMultipart(request, client: _client);
     final body = await response.stream.bytesToString();
     final value = _data(response.statusCode, body, allowBare: true);
     return MessageAttachment.fromJson(Map<String, dynamic>.from(value as Map));
@@ -376,13 +379,31 @@ class MessagingApiService {
 
   dynamic _data(int status, String body, {bool allowBare = false}) {
     dynamic decoded;
-    if (body.trim().isNotEmpty) decoded = jsonDecode(body);
+    if (body.trim().isNotEmpty) {
+      try {
+        decoded = jsonDecode(body);
+      } on FormatException {
+        if (ApiConstants.isSuccessfulStatusCode(status)) rethrow;
+        decoded = body.trim();
+      }
+    }
     if (!ApiConstants.isSuccessfulStatusCode(status)) {
-      final message =
-          decoded is Map && decoded['message'] is String
-              ? decoded['message'] as String
-              : 'Messaging request failed (HTTP $status).';
-      throw MessagingApiException(message, statusCode: status);
+      String? message;
+      if (decoded is String && decoded.trim().isNotEmpty) {
+        message = decoded;
+      } else if (decoded is Map) {
+        for (final key in const ['message', 'detail', 'title']) {
+          final value = decoded[key];
+          if (value is String && value.trim().isNotEmpty) {
+            message = value;
+            break;
+          }
+        }
+      }
+      throw MessagingApiException(
+        message ?? 'Messaging request failed (HTTP $status).',
+        statusCode: status,
+      );
     }
     if (status == 204) return null;
     if (allowBare) {
@@ -395,8 +416,9 @@ class MessagingApiService {
     }
     if (decoded is! Map ||
         decoded['success'] != true ||
-        !decoded.containsKey('data'))
+        !decoded.containsKey('data')) {
       throw const FormatException('Invalid messaging API response envelope');
+    }
     return decoded['data'];
   }
 

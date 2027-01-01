@@ -77,6 +77,7 @@ flutter:
   # To add assets to your application, add an assets section, like this:
   assets:
     - assets/
+    - assets/fonts/Inter-Regular.ttf
     - assets/images/
     - assets/icons/
   #   - images/a_dot_burr.jpeg
@@ -93,8 +94,8 @@ flutter:
     - family: Monda
       fonts:
         - asset: assets/fonts/Monda-Light.ttf
-          weight: 400
+          weight: 300
         - asset: assets/fonts/Monda-Regular.ttf
-          weight: 500
+          weight: 400
         - asset: assets/fonts/Monda-Bold.ttf
           weight: 700
