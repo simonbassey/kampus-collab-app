@@ -21,6 +21,8 @@ class ApiService {
     return Uri.parse('$base$path');
   }
 
+  Uri resolveUrl(String endpoint) => _url(endpoint);
+
   // Get the auth controller for token management
   AuthController? get _authController =>
       Get.isRegistered<AuthController>() ? Get.find<AuthController>() : null;
@@ -41,6 +43,16 @@ class ApiService {
     }
 
     return headers;
+  }
+
+  Future<http.StreamedResponse> sendMultipart(
+    http.MultipartRequest request, {
+    http.Client? client,
+  }) async {
+    final headers = await _getHeaders();
+    headers.remove('Content-Type');
+    request.headers.addAll(headers);
+    return (client ?? _client).send(request);
   }
 
   // GET request

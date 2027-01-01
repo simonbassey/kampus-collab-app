@@ -125,7 +125,7 @@ class _InboxRepository extends MessagingRepository {
       messageId: messageId,
       fileName: fileName ?? 'notes.pdf',
       fileType: 'Document',
-      fileSize: await file.length(),
+      fileSize: 3,
       contentType: contentType ?? 'application/pdf',
     );
   }
@@ -561,15 +561,15 @@ void main() {
   });
 
   testWidgets('document-only and text with attachment upload successfully', (tester) async {
-    final file = File('${Directory.systemTemp.path}/chat-document.pdf');
-    await file.writeAsBytes([1, 2, 3]);
-    addTearDown(() => file.delete());
     final repository = _InboxRepository();
     Get.put(
       MessagingController(repository: repository, installation: _Installation()),
     );
     await tester.pumpWidget(
-      _conversationHarness(documentPicker: () async => XFile(file.path, name: 'chat-document.pdf')),
+      _conversationHarness(
+        documentPicker: () async =>
+            XFile('C:/tmp/chat-document.pdf', name: 'chat-document.pdf'),
+      ),
     );
     await tester.pump();
     await tester.tap(find.byKey(const Key('conversation-add')));
@@ -598,31 +598,47 @@ void main() {
   });
 
   testWidgets('failed attachment retry does not create a duplicate message', (tester) async {
-    final file = File('${Directory.systemTemp.path}/chat-retry.pdf');
-    await file.writeAsBytes([1, 2, 3]);
-    addTearDown(() => file.delete());
     final repository = _InboxRepository()..failNextUpload = true;
+    var pickerCalls = 0;
     Get.put(
       MessagingController(repository: repository, installation: _Installation()),
     );
     await tester.pumpWidget(
-      _conversationHarness(documentPicker: () async => XFile(file.path, name: 'chat-retry.pdf')),
+      _conversationHarness(documentPicker: () async {
+        pickerCalls++;
+        return XFile('C:/tmp/chat-retry.pdf', name: 'chat-retry.pdf');
+      }),
     );
     await tester.pump();
     await tester.tap(find.byKey(const Key('conversation-add')));
     await tester.pump();
     await tester.tap(find.byIcon(Icons.description_outlined));
     await tester.pump();
+    await tester.enterText(
+      find.byKey(const Key('conversation-message')),
+      'text stays pending with its attachment',
+    );
+    await tester.pump();
     await tester.tap(find.byKey(const Key('conversation-send')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
     expect(find.byKey(const Key('conversation-attachment-error')), findsOneWidget);
+    expect(find.text('Attachment failed'), findsOneWidget);
+    expect(find.byKey(const Key('conversation-attachment-preview')), findsOneWidget);
+    expect(find.text('text stays pending with its attachment'), findsWidgets);
+    expect(
+      tester.widget<TextField>(
+        find.byKey(const Key('conversation-message')),
+      ).controller!.text,
+      'text stays pending with its attachment',
+    );
     expect(repository.sentMessages, hasLength(1));
     await tester.tap(find.byKey(const Key('conversation-send')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
     expect(repository.sentMessages, hasLength(1));
     expect(repository.uploads, [101, 101]);
+    expect(pickerCalls, 1);
     expect(find.byKey(const Key('conversation-attachment-error')), findsNothing);
   });
 
