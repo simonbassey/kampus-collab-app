@@ -75,10 +75,8 @@ class _ChatAIPageState extends State<ChatAIPage> {
           mainAxisAlignment: MainAxisAlignment.center,
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            SvgPicture.asset('assets/icons/ai_icon.svg', height: 32, width: 32),
-            const SizedBox(width: 8),
             const Text(
-              'Chat AI',
+              'AsqAI',
               style: TextStyle(
                 color: Colors.black,
                 fontWeight: FontWeight.w600,
@@ -181,10 +179,8 @@ class _ChatAIPageState extends State<ChatAIPage> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            SvgPicture.asset('assets/icons/chat_ai.svg', height: 80, width: 80),
-            const SizedBox(height: 24),
             const Text(
-              'Welcome to Chat AI!',
+              'Welcome to AsqAI!',
               style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
               textAlign: TextAlign.center,
             ),

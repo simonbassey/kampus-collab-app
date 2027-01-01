@@ -90,10 +90,11 @@ class AppPages {
       page: () => const VaultAddPastQuestionScreen(),
     ),
     GetPage(name: '/vault/downloads', page: () => const VaultDownloadsScreen()),
-    GetPage(name: '/vault/courses', page: () => const VaultCourseScreen()),
+    GetPage(name: '/vault/courses', page: () => const VaultCourseScreen(), preventDuplicates: false),
     GetPage(
       name: '/vault/past-questions',
       page: () => const VaultPastQuestionsScreen(),
+      preventDuplicates: false,
     ),
     GetPage(
       name: '/vault/search-past-questions',

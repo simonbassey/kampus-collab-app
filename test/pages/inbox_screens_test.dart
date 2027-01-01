@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:inkstryq/controllers/messaging_controller.dart';
 import 'package:inkstryq/models/followed_user_model.dart';
 import 'package:inkstryq/models/messaging_models.dart';
@@ -250,6 +251,22 @@ void main() {
       expect(find.byIcon(Icons.photo_library_outlined), findsOneWidget);
     },
   );
+
+  testWidgets('document picker places a removable document card in the composer', (tester) async {
+    await tester.pumpWidget(GetMaterialApp(home: ConversationScreen(
+      documentPicker: () async => XFile('C:/tmp/notes.pdf', name: 'notes.pdf'),
+    )));
+    await tester.tap(find.byKey(const Key('conversation-add')));
+    await tester.pump();
+    await tester.tap(find.byIcon(Icons.description_outlined));
+    await tester.pump();
+    expect(find.byKey(const Key('conversation-attachment-preview')), findsOneWidget);
+    expect(find.byIcon(Icons.description_outlined), findsOneWidget);
+    expect(find.byType(Image), findsNothing);
+    await tester.tap(find.byKey(const Key('conversation-remove-attachment')));
+    await tester.pump();
+    expect(find.byKey(const Key('conversation-attachment-preview')), findsNothing);
+  });
 
   testWidgets('conversation bubble renders backend delivery status', (
     tester,

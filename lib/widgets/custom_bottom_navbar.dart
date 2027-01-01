@@ -6,11 +6,13 @@ import '../pages/post/create_post_page.dart';
 class CustomBottomNavBar extends StatelessWidget {
   final int currentIndex;
   final Function(int) onTap;
+  final bool showCreatePost;
 
   const CustomBottomNavBar({
     super.key,
     required this.currentIndex,
     required this.onTap,
+    this.showCreatePost = false,
   });
 
   @override
@@ -56,7 +58,7 @@ class CustomBottomNavBar extends StatelessWidget {
                       isActive: currentIndex == 1,
                       onTap: () => onTap(1),
                     ),
-                    const SizedBox(width: 40), // Space for FAB
+                    if (showCreatePost) const SizedBox(width: 40),
                     _buildNavItem(
                       index: 3,
                       svgPath: _getVaultSvg(),
@@ -74,7 +76,7 @@ class CustomBottomNavBar extends StatelessWidget {
                   ],
                 ),
                 // Center floating action button with improved tap area
-                Positioned(
+                if (showCreatePost) Positioned(
                   top: -45,
                   child: GestureDetector(
                     // This ensures the entire area is tappable
@@ -85,6 +87,7 @@ class CustomBottomNavBar extends StatelessWidget {
                     },
                     // Create a larger invisible tap area
                     child: Container(
+                      key: const Key('bottom-nav-create-post'),
                       width:
                           80, // Larger than the visible button for better tapping
                       height:

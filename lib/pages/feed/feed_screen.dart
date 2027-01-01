@@ -264,6 +264,7 @@ class _FeedScreenState extends State<FeedScreen>
     return Scaffold(
       bottomNavigationBar: CustomBottomNavBar(
         currentIndex: 0,
+        showCreatePost: true,
         onTap: (index) {
           if (index == 1) {
             Get.toNamed('/inbox');

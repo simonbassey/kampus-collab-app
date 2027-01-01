@@ -121,10 +121,12 @@ class ConversationParticipant {
     required this.id,
     this.firstName,
     this.lastName,
+    this.profilePhotoUrl,
   });
   final String id;
   final String? firstName;
   final String? lastName;
+  final String? profilePhotoUrl;
   String get displayName =>
       [
         firstName,
@@ -135,6 +137,7 @@ class ConversationParticipant {
         id: json['id'].toString(),
         firstName: json['firstName'] as String?,
         lastName: json['lastName'] as String?,
+        profilePhotoUrl: json['profilePhotoUrl'] as String?,
       );
 }
 

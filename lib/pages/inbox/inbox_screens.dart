@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:get/get.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:intl/intl.dart';
 
 import '../../controllers/messaging_controller.dart';
@@ -35,6 +36,7 @@ class InboxChat {
   final String preview;
   final String time;
   final int unread;
+  final String? profilePhotoUrl;
 
   const InboxChat({
     this.id = 0,
@@ -46,6 +48,7 @@ class InboxChat {
     required this.preview,
     required this.time,
     this.unread = 0,
+    this.profilePhotoUrl,
   });
 }
 
@@ -103,10 +106,10 @@ class _InboxScreenState extends State<InboxScreen> {
             .map((person) => person.displayName)
             .where((name) => name.isNotEmpty)
             .toList();
-    final name =
-        item.name?.trim().isNotEmpty == true
-            ? item.name!.trim()
-            : (names.isEmpty ? 'Conversation ${item.id}' : names.join(', '));
+    final name = item.isGroupChat && item.name?.trim().isNotEmpty == true
+        ? item.name!.trim()
+        : (names.isEmpty ? (item.name?.trim().isNotEmpty == true ? item.name!.trim() : 'Conversation ${item.id}') : names.join(', '));
+    final other = others.length == 1 ? others.first : null;
     final latest = item.latestMessage;
     final time =
         item.latestMessageAt == null
@@ -120,6 +123,7 @@ class _InboxScreenState extends State<InboxScreen> {
               .where((person) => person.id != _messaging.currentUserId.value)
               .length,
       name: name,
+      profilePhotoUrl: other?.profilePhotoUrl,
       handle: '',
       preview:
           latest == null
@@ -484,6 +488,7 @@ class _NewConversationScreenState extends State<NewConversationScreen> {
                 .where((participant) => participant.id != currentUserId)
                 .length,
         name: user.displayName,
+        profilePhotoUrl: user.profilePhotoUrl,
         handle: handle,
         preview: conversation.latestMessage?.content ?? '',
         time: '',
@@ -820,7 +825,7 @@ class _ChatRow extends StatelessWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            _Avatar(name: chat.name, size: 72),
+            _Avatar(name: chat.name, imageUrl: chat.profilePhotoUrl, size: 72),
             const SizedBox(width: 18),
             Expanded(
               child: Column(
@@ -901,8 +906,9 @@ class _ChatRow extends StatelessWidget {
 class _Avatar extends StatelessWidget {
   final String name;
   final double size;
+  final String? imageUrl;
 
-  const _Avatar({required this.name, this.size = 72});
+  const _Avatar({required this.name, this.size = 72, this.imageUrl});
 
   @override
   Widget build(BuildContext context) {
@@ -923,7 +929,9 @@ class _Avatar extends StatelessWidget {
         shape: BoxShape.circle,
       ),
       alignment: Alignment.center,
-      child: Text(
+      child: imageUrl?.trim().isNotEmpty == true
+          ? ClipOval(child: Image.network(imageUrl!, width: size, height: size, fit: BoxFit.cover, errorBuilder: (_, __, ___) => Text(initials, style: TextStyle(color: const Color(0xFF151515), fontSize: size * 0.28, fontWeight: FontWeight.w700))))
+          : Text(
         initials,
         style: TextStyle(
           color: const Color(0xFF151515),
@@ -935,8 +943,13 @@ class _Avatar extends StatelessWidget {
   }
 }
 
+typedef ConversationFilePicker = Future<XFile?> Function();
+
 class ConversationScreen extends StatefulWidget {
-  const ConversationScreen({super.key});
+  const ConversationScreen({super.key, this.imagePicker, this.documentPicker});
+
+  final ConversationFilePicker? imagePicker;
+  final ConversationFilePicker? documentPicker;
 
   @override
   State<ConversationScreen> createState() => _ConversationScreenState();
@@ -947,6 +960,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
   final _focusNode = FocusNode();
   bool _showAttachments = false;
   bool _showMenu = false;
+  XFile? _pendingAttachment;
   late final MessagingController _messaging;
 
   @override
@@ -983,13 +997,22 @@ class _ConversationScreenState extends State<ConversationScreen> {
 
   void _send() {
     final text = _controller.text.trim();
-    if (text.isEmpty) return;
-    _messaging.send(text).then((sent) {
-      if (sent && mounted)
-        setState(() {
-          _controller.clear();
-          _showAttachments = false;
-        });
+    if (text.isEmpty || _chat.id <= 0) return;
+    _messaging.send(text).then((sent) async {
+      if (!sent || !mounted) return;
+      final attachment = _pendingAttachment;
+      ChatMessage? message;
+      for (final item in _messaging.messages.reversed) {
+        if (item.senderId == _chat.currentUserId && item.content == text && !item.isDeleted) {
+          message = item;
+          break;
+        }
+      }
+      if (attachment != null && message != null) {
+        final uploaded = await _messaging.upload(message.id, File(attachment.path), fileName: attachment.name);
+        if (uploaded == null && mounted) Get.snackbar('Attachment', 'Message sent, but the attachment could not be uploaded.');
+      }
+      if (mounted) setState(() { _controller.clear(); _pendingAttachment = null; _showAttachments = false; });
     });
   }
 
@@ -1024,7 +1047,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
                           size: 34,
                         ),
                       ),
-                      _Avatar(name: chat.name, size: 72),
+                      _Avatar(name: chat.name, imageUrl: chat.profilePhotoUrl, size: 72),
                       const SizedBox(width: 18),
                       Expanded(
                         child: Column(
@@ -1172,6 +1195,14 @@ class _ConversationScreenState extends State<ConversationScreen> {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
+                      if (_pendingAttachment != null)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 12),
+                          child: Stack(alignment: Alignment.topRight, children: [
+                            _attachmentPreview(_pendingAttachment!),
+                            IconButton(key: const Key('conversation-remove-attachment'), onPressed: () => setState(() => _pendingAttachment = null), icon: const Icon(Icons.close, color: Colors.white), style: IconButton.styleFrom(backgroundColor: Colors.black54)),
+                          ]),
+                        ),
                       if (_showAttachments) ...[
                         const SizedBox(height: 24),
                         Row(
@@ -1179,11 +1210,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
                           children: [
                             _AttachmentButton(
                               icon: Icons.description_outlined,
-                              onTap:
-                                  () => Get.snackbar(
-                                    'Attachment',
-                                    'Choose an image attachment from the gallery.',
-                                  ),
+                              onTap: _pickDocument,
                             ),
                             const SizedBox(width: 38),
                             _AttachmentButton(
@@ -1319,33 +1346,53 @@ class _ConversationScreenState extends State<ConversationScreen> {
   }
 
   Future<void> _pickImage() async {
-    final chat = _chat;
-    if (chat.id <= 0 || chat.currentUserId == null) {
-      Get.snackbar(
-        'Attachment',
-        'A conversation identity is required to attach a file.',
-      );
-      return;
-    }
-    ChatMessage? ownMessage;
-    for (final message in _messaging.messages) {
-      if (message.senderId == chat.currentUserId && !message.isDeleted) {
-        ownMessage = message;
-      }
-    }
-    if (ownMessage == null) {
-      Get.snackbar('Attachment', 'Send a message before adding an attachment.');
-      return;
-    }
-    final image = await ImagePicker().pickImage(source: ImageSource.gallery);
+    final image = await (widget.imagePicker ??
+        () => ImagePicker().pickImage(source: ImageSource.gallery))();
     if (image == null) return;
-    final uploaded = await _messaging.upload(
-      ownMessage.id,
-      File(image.path),
-      fileName: image.name,
+    if (mounted) setState(() { _pendingAttachment = image; _showAttachments = false; });
+  }
+
+  Future<void> _pickDocument() async {
+    final file = await (widget.documentPicker ?? _pickDocumentFile)();
+    if (file == null) return;
+    if (mounted) setState(() { _pendingAttachment = file; _showAttachments = false; });
+  }
+
+  Future<XFile?> _pickDocumentFile() async {
+    final file = await FilePicker.pickFile();
+    return file?.path == null ? null : XFile(file!.path!, name: file.name);
+  }
+
+  Widget _attachmentPreview(XFile file) {
+    final extension = file.name.split('.').last.toLowerCase();
+    if (const {'jpg', 'jpeg', 'png', 'webp', 'gif'}.contains(extension)) {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(12),
+        child: Image.file(
+          File(file.path),
+          key: const Key('conversation-attachment-preview'),
+          width: 120,
+          height: 100,
+          fit: BoxFit.cover,
+        ),
+      );
+    }
+    return Container(
+      key: const Key('conversation-attachment-preview'),
+      width: 200,
+      height: 72,
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF4F7FC),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFE0E7F0)),
+      ),
+      child: Row(children: [
+        const Icon(Icons.description_outlined, color: _blue, size: 28),
+        const SizedBox(width: 10),
+        Expanded(child: Text(file.name, maxLines: 2, overflow: TextOverflow.ellipsis)),
+      ]),
     );
-    if (uploaded != null)
-      Get.snackbar('Attachment', 'Uploaded ${uploaded.fileName}');
   }
 }
 

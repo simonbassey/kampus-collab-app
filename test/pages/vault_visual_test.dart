@@ -59,6 +59,14 @@ void main() {
     expect(find.text('Vault'), findsOneWidget);
     expect(find.text('Ask AI'), findsOneWidget);
     expect(find.text('Notification'), findsNothing);
+    expect(find.byKey(const Key('bottom-nav-create-post')), findsNothing);
+  });
+
+  testWidgets('shared navigation shows create post only when enabled', (tester) async {
+    await tester.pumpWidget(GetMaterialApp(home: Scaffold(bottomNavigationBar: CustomBottomNavBar(currentIndex: 0, showCreatePost: true, onTap: (_) {}))));
+    expect(find.byKey(const Key('bottom-nav-create-post')), findsOneWidget);
+    await tester.pumpWidget(GetMaterialApp(home: Scaffold(bottomNavigationBar: CustomBottomNavBar(currentIndex: 1, onTap: (_) {}))));
+    expect(find.byKey(const Key('bottom-nav-create-post')), findsNothing);
   });
 
   testWidgets('Vault level landing uses the light shell and shared nav', (
@@ -96,7 +104,7 @@ void main() {
   });
 
   testWidgets('Vault navigation opens Ask AI', (tester) async {
-    await _verifyVaultNavigation(tester, tab: 'Ask AI', destination: 'Chat AI');
+    await _verifyVaultNavigation(tester, tab: 'Ask AI', destination: 'AsqAI');
   });
 
   testWidgets('Ask AI navigation returns to Vault', (tester) async {
@@ -118,5 +126,15 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Vault destination'), findsOneWidget);
+  });
+
+  testWidgets('AsqAI welcome has the requested branding and no hero bubble', (tester) async {
+    await tester.pumpWidget(const GetMaterialApp(home: ChatAIPage()));
+    await tester.pumpAndSettle();
+    expect(find.text('AsqAI'), findsOneWidget);
+    expect(find.text('Welcome to AsqAI!'), findsOneWidget);
+    expect(find.text('Welcome to Chat AI!'), findsNothing);
+    expect(find.text('Ask me any questions about campus life, study tips, or academic help.'), findsOneWidget);
+    expect(find.text('Try a Sample Question'), findsOneWidget);
   });
 }
