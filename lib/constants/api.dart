@@ -60,6 +60,19 @@ class ApiConstants {
   static const String vaultFileAccess =
       '$apiPrefix/vault/resources/{id}/file-access';
 
+  // Messaging endpoints implemented by Core-Service.
+  static const String chats = '$apiPrefix/chats';
+  static const String devices = '$apiPrefix/devices';
+  static const String deliveryReceipts =
+      '$apiPrefix/chats/{chatId}/messages/delivery-receipts';
+  static const String messageDeliveryReceipts =
+      '$apiPrefix/chats/{chatId}/messages/{messageId}/delivery-receipts';
+  static const String chatMessages = '$apiPrefix/chats/{chatId}/messages';
+  static const String chatReadState = '$apiPrefix/chats/{chatId}/read-state';
+  static const String chatMessageRead =
+      '$apiPrefix/chats/{chatId}/messages/{messageId}/read';
+  static const String messagingHub = '$baseUrl/hubs/messaging';
+
   // Student Profile endpoints
   static const String createStudentProfile =
       '$apiPrefix/StudentProfiles/create';

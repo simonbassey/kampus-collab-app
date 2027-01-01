@@ -1,7 +1,13 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:get/get.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:intl/intl.dart';
 
+import '../../controllers/messaging_controller.dart';
+import '../../models/messaging_models.dart';
+import '../../services/messaging_realtime_service.dart';
 import '../../widgets/custom_bottom_navbar.dart';
 
 const _blue = Color(0xFF5796FF);
@@ -9,6 +15,10 @@ const _text = Color(0xFF202020);
 const _muted = Color(0xFF626262);
 
 class InboxChat {
+  final int id;
+  final String? installationId;
+  final String? currentUserId;
+  final int recipientCount;
   final String name;
   final String handle;
   final String preview;
@@ -16,6 +26,10 @@ class InboxChat {
   final int unread;
 
   const InboxChat({
+    this.id = 0,
+    this.installationId,
+    this.currentUserId,
+    this.recipientCount = 1,
     required this.name,
     required this.handle,
     required this.preview,
@@ -24,45 +38,7 @@ class InboxChat {
   });
 }
 
-const _chats = <InboxChat>[
-  InboxChat(
-    name: 'Precious Eyo',
-    handle: '@Precious_Eyo',
-    preview: "Good day, what's the price?",
-    time: '1:32 PM',
-  ),
-  InboxChat(
-    name: 'Mary Okon',
-    handle: '@MaryOkon',
-    preview: "Good day, what's the price?",
-    time: '1:32 PM',
-    unread: 2,
-  ),
-  InboxChat(
-    name: 'Precious Eyo',
-    handle: '@Precious_Eyo',
-    preview: "Good day, what's the price?",
-    time: '1:32 PM',
-  ),
-  InboxChat(
-    name: 'Precious Eyo',
-    handle: '@Precious_Eyo',
-    preview: "Good day, what's the price?",
-    time: 'Yesterday',
-  ),
-  InboxChat(
-    name: 'Precious Eyo',
-    handle: '@Precious_Eyo',
-    preview: "Good day, what's the price?",
-    time: '1:32 PM',
-  ),
-  InboxChat(
-    name: 'Precious Eyo',
-    handle: '@Precious_Eyo',
-    preview: "Good day, what's the price?",
-    time: '12/23/2024',
-  ),
-];
+// The current backend does not expose a conversation list endpoint.
 
 class InboxScreen extends StatefulWidget {
   const InboxScreen({super.key});
@@ -73,8 +49,21 @@ class InboxScreen extends StatefulWidget {
 
 class _InboxScreenState extends State<InboxScreen> {
   final _searchController = TextEditingController();
+  late final MessagingController _messaging;
   bool _menuOpen = false;
   String _selectedView = 'Inbox';
+
+  @override
+  void initState() {
+    super.initState();
+    _messaging =
+        Get.isRegistered<MessagingController>()
+            ? Get.find<MessagingController>()
+            : Get.put(
+              MessagingController(realtime: MessagingRealtimeService()),
+            );
+    _messaging.loadConversations();
+  }
 
   @override
   void dispose() {
@@ -84,14 +73,65 @@ class _InboxScreenState extends State<InboxScreen> {
 
   List<InboxChat> get _filteredChats {
     final query = _searchController.text.trim().toLowerCase();
-    if (query.isEmpty) return _chats;
-    return _chats
+    return _messaging.conversations
+        .map(_toInboxChat)
         .where(
           (chat) =>
+              query.isEmpty ||
               chat.name.toLowerCase().contains(query) ||
               chat.preview.toLowerCase().contains(query),
         )
         .toList();
+  }
+
+  InboxChat _toInboxChat(ConversationListItem item) {
+    final others =
+        item.participants
+            .where((person) => person.id != _messaging.currentUserId.value)
+            .toList();
+    final names =
+        others
+            .map((person) => person.displayName)
+            .where((name) => name.isNotEmpty)
+            .toList();
+    final name =
+        item.name?.trim().isNotEmpty == true
+            ? item.name!.trim()
+            : (names.isEmpty ? 'Conversation ${item.id}' : names.join(', '));
+    final latest = item.latestMessage;
+    final time =
+        item.latestMessageAt == null
+            ? ''
+            : _formatConversationTime(item.latestMessageAt!);
+    return InboxChat(
+      id: item.id,
+      currentUserId: _messaging.currentUserId.value,
+      recipientCount:
+          item.participants
+              .where((person) => person.id != _messaging.currentUserId.value)
+              .length,
+      name: name,
+      handle: '',
+      preview:
+          latest == null
+              ? ''
+              : latest.isDeleted
+              ? 'Message deleted'
+              : (latest.content ?? ''),
+      time: time,
+      unread: item.unreadCount,
+    );
+  }
+
+  String _formatConversationTime(DateTime value) {
+    final local = value.toLocal();
+    final now = DateTime.now();
+    if (local.year == now.year &&
+        local.month == now.month &&
+        local.day == now.day)
+      return DateFormat.jm().format(local);
+    if (now.difference(local).inDays < 2) return 'Yesterday';
+    return DateFormat.Md().format(local);
   }
 
   @override
@@ -112,18 +152,18 @@ class _InboxScreenState extends State<InboxScreen> {
                         child: Text(
                           'Inbox',
                           key: const Key('inbox-title'),
-                          style: Theme.of(context).textTheme.headlineMedium
-                              ?.copyWith(
-                                color: _text,
-                                fontFamily: 'Monda',
-                                fontWeight: FontWeight.w700,
-                              ),
+                          style: Theme.of(
+                            context,
+                          ).textTheme.headlineMedium?.copyWith(
+                            color: _text,
+                            fontFamily: 'Monda',
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                       ),
                       IconButton(
                         key: const Key('inbox-overflow'),
-                        onPressed: () =>
-                            setState(() => _menuOpen = !_menuOpen),
+                        onPressed: () => setState(() => _menuOpen = !_menuOpen),
                         icon: const Icon(Icons.more_vert, size: 30),
                         color: const Color(0xFF151515),
                       ),
@@ -149,8 +189,9 @@ class _InboxScreenState extends State<InboxScreen> {
                           color: Color(0xFF9A9A9A),
                           size: 32,
                         ),
-                        contentPadding:
-                            const EdgeInsets.symmetric(vertical: 20),
+                        contentPadding: const EdgeInsets.symmetric(
+                          vertical: 20,
+                        ),
                         enabledBorder: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(14),
                           borderSide: const BorderSide(
@@ -160,10 +201,7 @@ class _InboxScreenState extends State<InboxScreen> {
                         ),
                         focusedBorder: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(14),
-                          borderSide: const BorderSide(
-                            color: _blue,
-                            width: 2,
-                          ),
+                          borderSide: const BorderSide(color: _blue, width: 2),
                         ),
                       ),
                     ),
@@ -171,18 +209,50 @@ class _InboxScreenState extends State<InboxScreen> {
                 ),
                 const SizedBox(height: 10),
                 Expanded(
-                  child: _filteredChats.isEmpty
-                      ? _buildEmptyState()
-                      : ListView.separated(
-                          padding: const EdgeInsets.fromLTRB(32, 8, 32, 24),
-                          itemCount: _filteredChats.length,
-                          separatorBuilder: (_, __) =>
-                              const SizedBox(height: 6),
-                          itemBuilder: (context, index) {
-                            final chat = _filteredChats[index];
-                            return _ChatRow(chat: chat);
-                          },
+                  child: Obx(() {
+                    if (_messaging.isLoadingConversations.value &&
+                        _messaging.conversations.isEmpty)
+                      return const Center(child: CircularProgressIndicator());
+                    if (_messaging.conversationsError.value.isNotEmpty &&
+                        _messaging.conversations.isEmpty)
+                      return Center(
+                        child: TextButton(
+                          onPressed:
+                              () => _messaging.loadConversations(refresh: true),
+                          child: Text(_messaging.conversationsError.value),
                         ),
+                      );
+                    final chats = _filteredChats;
+                    if (chats.isEmpty) return _buildEmptyState();
+                    return NotificationListener<ScrollNotification>(
+                      onNotification: (notification) {
+                        if (notification.metrics.pixels >=
+                                notification.metrics.maxScrollExtent - 80 &&
+                            _messaging.hasMoreConversations.value)
+                          _messaging.loadConversations();
+                        return false;
+                      },
+                      child: ListView.separated(
+                        padding: const EdgeInsets.fromLTRB(32, 8, 32, 24),
+                        itemCount:
+                            chats.length +
+                            (_messaging.isLoadingMoreConversations.value
+                                ? 1
+                                : 0),
+                        separatorBuilder: (_, __) => const SizedBox(height: 6),
+                        itemBuilder: (context, index) {
+                          if (index >= chats.length)
+                            return const Center(
+                              child: Padding(
+                                padding: EdgeInsets.all(16),
+                                child: CircularProgressIndicator(),
+                              ),
+                            );
+                          return _ChatRow(chat: chats[index]);
+                        },
+                      ),
+                    );
+                  }),
                 ),
               ],
             ),
@@ -246,7 +316,7 @@ class _InboxScreenState extends State<InboxScreen> {
             ),
             const SizedBox(height: 12),
             const Text(
-              'No chats yet. Start chatting\nwith your friends',
+              'Your conversations will appear here',
               textAlign: TextAlign.center,
               style: TextStyle(
                 color: _muted,
@@ -266,10 +336,7 @@ class _InboxMenu extends StatelessWidget {
   final String selectedView;
   final ValueChanged<String> onSelected;
 
-  const _InboxMenu({
-    required this.selectedView,
-    required this.onSelected,
-  });
+  const _InboxMenu({required this.selectedView, required this.onSelected});
 
   @override
   Widget build(BuildContext context) {
@@ -445,9 +512,15 @@ class _Avatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final initials = name.isNotEmpty
-        ? name.trim().split(RegExp(r'\s+')).take(2).map((part) => part[0]).join()
-        : '?';
+    final initials =
+        name.isNotEmpty
+            ? name
+                .trim()
+                .split(RegExp(r'\s+'))
+                .take(2)
+                .map((part) => part[0])
+                .join()
+            : '?';
     return Container(
       width: size,
       height: size,
@@ -480,7 +553,21 @@ class _ConversationScreenState extends State<ConversationScreen> {
   final _focusNode = FocusNode();
   bool _showAttachments = false;
   bool _showMenu = false;
-  final _sentMessages = <String>[];
+  late final MessagingController _messaging;
+
+  @override
+  void initState() {
+    super.initState();
+    _messaging =
+        Get.isRegistered<MessagingController>()
+            ? Get.find<MessagingController>()
+            : Get.put(
+              MessagingController(realtime: MessagingRealtimeService()),
+            );
+    final chat = _chat;
+    if (chat.id > 0)
+      _messaging.openChat(chat.id, installationId: chat.installationId);
+  }
 
   InboxChat get _chat {
     final argument = Get.arguments;
@@ -503,10 +590,12 @@ class _ConversationScreenState extends State<ConversationScreen> {
   void _send() {
     final text = _controller.text.trim();
     if (text.isEmpty) return;
-    setState(() {
-      _sentMessages.add(text);
-      _controller.clear();
-      _showAttachments = false;
+    _messaging.send(text).then((sent) {
+      if (sent && mounted)
+        setState(() {
+          _controller.clear();
+          _showAttachments = false;
+        });
     });
   }
 
@@ -573,10 +662,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
                               children: [
                                 const Text(
                                   'UNICROSS',
-                                  style: TextStyle(
-                                    color: _muted,
-                                    fontSize: 16,
-                                  ),
+                                  style: TextStyle(color: _muted, fontSize: 16),
                                 ),
                                 if (chat.handle.isNotEmpty) ...[
                                   const SizedBox(width: 12),
@@ -610,54 +696,81 @@ class _ConversationScreenState extends State<ConversationScreen> {
                   ),
                 ),
                 Expanded(
-                  child: SingleChildScrollView(
-                    reverse: true,
-                    padding: const EdgeInsets.fromLTRB(32, 24, 32, 18),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        if (_sentMessages.isEmpty) ...[
-                          _MessageBubble(
-                            text: 'Hello Isaiah',
-                            isOutgoing: false,
-                            time: '1:53 PM',
-                          ),
-                          const SizedBox(height: 18),
-                          _MessageBubble(
-                            text: 'Good afternoon Precious, how\nmay I help you',
-                            isOutgoing: true,
-                            time: '1:53 PM',
-                            status: 'Delivered',
-                          ),
-                          const SizedBox(height: 18),
-                          _MessageBubble(
-                            text:
-                                'I would like to see the pictures of\nyour available brass and the prices',
-                            isOutgoing: false,
-                            time: '1:53 PM',
-                          ),
-                          const SizedBox(height: 18),
-                          _MessageBubble(
-                            text: 'Good afternoon Precious, how\nmay I help you',
-                            isOutgoing: true,
-                            time: '1:53 PM',
-                            status: 'Pending',
-                          ),
-                        ] else ...[
-                          for (final message in _sentMessages)
-                            Padding(
-                              padding: const EdgeInsets.only(bottom: 18),
-                              child: _MessageBubble(
-                                text: message,
-                                isOutgoing: true,
-                                time: 'Now',
-                                status: 'Pending',
+                  child: Obx(() {
+                    if (_messaging.isLoading.value)
+                      return const Center(child: CircularProgressIndicator());
+                    if (_messaging.error.value.isNotEmpty &&
+                        _messaging.messages.isEmpty) {
+                      return Center(
+                        child: TextButton(
+                          onPressed: () {
+                            if (_chat.id > 0)
+                              _messaging.openChat(
+                                _chat.id,
+                                installationId: _chat.installationId,
+                              );
+                          },
+                          child: Text(_messaging.error.value),
+                        ),
+                      );
+                    }
+                    if (_chat.id <= 0)
+                      return const Center(
+                        child: Text('Open a conversation from your inbox.'),
+                      );
+                    if (_messaging.messages.isEmpty)
+                      return const Center(child: Text('No messages yet'));
+                    return NotificationListener<ScrollNotification>(
+                      onNotification: (notification) {
+                        if (notification.metrics.pixels >=
+                                notification.metrics.maxScrollExtent - 40 &&
+                            _messaging.hasOlder.value)
+                          _messaging.loadOlder();
+                        return false;
+                      },
+                      child: ListView.builder(
+                        reverse: true,
+                        padding: const EdgeInsets.fromLTRB(32, 24, 32, 18),
+                        itemCount:
+                            _messaging.messages.length +
+                            (_messaging.isLoadingMore.value ? 1 : 0),
+                        itemBuilder: (context, index) {
+                          if (_messaging.isLoadingMore.value &&
+                              index == _messaging.messages.length)
+                            return const Center(
+                              child: CircularProgressIndicator(),
+                            );
+                          final message =
+                              _messaging.messages[_messaging.messages.length -
+                                  1 -
+                                  index];
+                          final outgoing =
+                              _chat.currentUserId != null &&
+                              message.senderId == _chat.currentUserId;
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 18),
+                            child: _MessageBubble(
+                              text:
+                                  message.isDeleted
+                                      ? 'Message deleted'
+                                      : (message.content ?? ''),
+                              isOutgoing: outgoing,
+                              time: DateFormat.jm().format(
+                                message.sentAt.toLocal(),
                               ),
+                              status:
+                                  outgoing
+                                      ? _messaging.messageStatus(
+                                        message.id,
+                                        recipientCount: chat.recipientCount,
+                                      )
+                                      : null,
                             ),
-                        ],
-                      ],
-                    ),
-                  ),
+                          );
+                        },
+                      ),
+                    );
+                  }),
                 ),
                 Container(
                   color: Colors.white,
@@ -672,26 +785,25 @@ class _ConversationScreenState extends State<ConversationScreen> {
                           children: [
                             _AttachmentButton(
                               icon: Icons.description_outlined,
-                              onTap: () => Get.snackbar(
-                                'Attachment',
-                                'Document attachment is UI-only.',
-                              ),
+                              onTap:
+                                  () => Get.snackbar(
+                                    'Attachment',
+                                    'Choose an image attachment from the gallery.',
+                                  ),
                             ),
                             const SizedBox(width: 38),
                             _AttachmentButton(
                               icon: Icons.location_on_outlined,
-                              onTap: () => Get.snackbar(
-                                'Attachment',
-                                'Location attachment is UI-only.',
-                              ),
+                              onTap:
+                                  () => Get.snackbar(
+                                    'Attachment',
+                                    'Location attachments are not supported by the messaging API.',
+                                  ),
                             ),
                             const SizedBox(width: 38),
                             _AttachmentButton(
                               icon: Icons.photo_library_outlined,
-                              onTap: () => Get.snackbar(
-                                'Attachment',
-                                'Image attachment is UI-only.',
-                              ),
+                              onTap: _pickImage,
                             ),
                           ],
                         ),
@@ -701,8 +813,8 @@ class _ConversationScreenState extends State<ConversationScreen> {
                         crossAxisAlignment: CrossAxisAlignment.end,
                         children: [
                           IconButton(
-                            onPressed: () =>
-                                setState(() => _showAttachments = false),
+                            onPressed:
+                                () => setState(() => _showAttachments = false),
                             icon: const Icon(
                               Icons.sentiment_satisfied_alt_outlined,
                               size: 32,
@@ -724,40 +836,40 @@ class _ConversationScreenState extends State<ConversationScreen> {
                                   fontSize: 22,
                                 ),
                                 border: InputBorder.none,
-                                contentPadding:
-                                    EdgeInsets.symmetric(vertical: 12),
+                                contentPadding: EdgeInsets.symmetric(
+                                  vertical: 12,
+                                ),
                               ),
                             ),
                           ),
                           IconButton(
                             key: const Key('conversation-add'),
-                            onPressed: () => setState(() {
-                              _showAttachments = !_showAttachments;
-                              _focusNode.unfocus();
-                            }),
-                            icon: const Icon(
-                              Icons.add,
-                              size: 34,
-                              color: _text,
-                            ),
+                            onPressed:
+                                () => setState(() {
+                                  _showAttachments = !_showAttachments;
+                                  _focusNode.unfocus();
+                                }),
+                            icon: const Icon(Icons.add, size: 34, color: _text),
                           ),
                           const SizedBox(width: 8),
                           InkWell(
-                            onTap: _controller.text.trim().isEmpty
-                                ? () => setState(() {
-                                    _showAttachments = false;
-                                    _focusNode.requestFocus();
-                                  })
-                                : _send,
+                            onTap:
+                                _controller.text.trim().isEmpty
+                                    ? () => setState(() {
+                                      _showAttachments = false;
+                                      _focusNode.requestFocus();
+                                    })
+                                    : _send,
                             borderRadius: BorderRadius.circular(16),
                             child: Container(
                               width: 72,
                               height: 72,
                               alignment: Alignment.center,
                               decoration: BoxDecoration(
-                                color: _controller.text.trim().isEmpty
-                                    ? _blue
-                                    : _blue,
+                                color:
+                                    _controller.text.trim().isEmpty
+                                        ? _blue
+                                        : _blue,
                                 borderRadius: BorderRadius.circular(16),
                               ),
                               child: Icon(
@@ -811,6 +923,36 @@ class _ConversationScreenState extends State<ConversationScreen> {
       ),
     );
   }
+
+  Future<void> _pickImage() async {
+    final chat = _chat;
+    if (chat.id <= 0 || chat.currentUserId == null) {
+      Get.snackbar(
+        'Attachment',
+        'A conversation identity is required to attach a file.',
+      );
+      return;
+    }
+    ChatMessage? ownMessage;
+    for (final message in _messaging.messages) {
+      if (message.senderId == chat.currentUserId && !message.isDeleted) {
+        ownMessage = message;
+      }
+    }
+    if (ownMessage == null) {
+      Get.snackbar('Attachment', 'Send a message before adding an attachment.');
+      return;
+    }
+    final image = await ImagePicker().pickImage(source: ImageSource.gallery);
+    if (image == null) return;
+    final uploaded = await _messaging.upload(
+      ownMessage.id,
+      File(image.path),
+      fileName: image.name,
+    );
+    if (uploaded != null)
+      Get.snackbar('Attachment', 'Uploaded ${uploaded.fileName}');
+  }
 }
 
 class _MessageBubble extends StatelessWidget {
@@ -836,17 +978,14 @@ class _MessageBubble extends StatelessWidget {
       decoration: BoxDecoration(
         color: isOutgoing ? Colors.white : const Color(0xFFF4F4F4),
         borderRadius: BorderRadius.circular(18),
-        border: isOutgoing
-            ? Border.all(color: _blue, width: 3)
-            : Border.all(color: const Color(0xFFE6E6E6)),
+        border:
+            isOutgoing
+                ? Border.all(color: _blue, width: 3)
+                : Border.all(color: const Color(0xFFE6E6E6)),
       ),
       child: Text(
         text,
-        style: const TextStyle(
-          color: _text,
-          fontSize: 22,
-          height: 1.25,
-        ),
+        style: const TextStyle(color: _text, fontSize: 22, height: 1.25),
       ),
     );
 
@@ -870,7 +1009,7 @@ class _MessageBubble extends StatelessWidget {
                     fontWeight: FontWeight.w500,
                   ),
                 ),
-                const SizedBox(width: 50),
+                const SizedBox(width: 16),
               ],
               Text(
                 time,
